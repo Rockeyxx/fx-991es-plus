@@ -32,6 +32,8 @@ phase_install() {
     assert "launcher installed" [ -x "$FX991_BIN_DIR/fx991es" ]
     assert "desktop entry runs launcher" grep -qx "Exec=\"$FX991_BIN_DIR/fx991es\"" "$DATA_DIR/applications/fx991es.desktop"
     assert "icon is a valid .ico" is_ico "$DATA_DIR/icons/fx991es.ico"
+    assert "launcher shows it as a Calculator" grep -qx "GenericName=Calculator" "$DATA_DIR/applications/fx991es.desktop"
+    assert "launcher finds it by 'calc'" grep -qE "^Keywords=(.*;)?calc;" "$DATA_DIR/applications/fx991es.desktop"
 }
 
 had_default_wine=$([ -d "$HOME/.wine" ] && echo yes)

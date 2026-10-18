@@ -1,0 +1,9 @@
+# CASIO's software is proprietary: never commit downloaded or extracted payloads.
+*.exe
+*.msi
+*.cab
+*.dll
+*.ttf
+*.rtf
+*.pdf
+*.part

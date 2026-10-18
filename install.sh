@@ -55,6 +55,8 @@ cat > "$DATA_DIR/applications/fx991es.desktop" << EOF
 [Desktop Entry]
 Type=Application
 Name=fx-991ES PLUS C Emulator
+GenericName=Calculator
+Keywords=calc;calculator;casio;fx-991;scientific;math;
 Comment=CASIO scientific calculator emulator (runs in Wine)
 Exec="$BIN_DIR/fx991es"
 Icon=$icon

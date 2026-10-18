@@ -34,5 +34,27 @@ phase_install() {
     assert "icon is a valid .ico" is_ico "$DATA_DIR/icons/fx991es.ico"
 }
 
-for phase in "${@:-install}"; do "phase_$phase"; done
+WM_CLASS="fx-991es plus c emulator.exe"
+window_titles() { # titles of the emulator's windows (Hyprland, else X11)
+    if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
+        hyprctl clients -j | python3 -I -c 'import json,sys; [print(c["title"]) for c in json.load(sys.stdin) if c["class"].lower() == sys.argv[1]]' "$WM_CLASS"
+    else
+        xdotool search --class "$WM_CLASS" getwindowname %@ 2> /dev/null
+    fi
+}
+wait_for_window() { for _ in $(seq 45); do [ -n "$(window_titles)" ] && return 0; sleep 1; done; return 1; }
+app_running() { pgrep -f "fx-991ES PLUS C Emulator.exe" > /dev/null; }
+
+phase_launch() {
+    echo "== launch"
+    "$FX991_BIN_DIR/fx991es" > "$T/launch.log" 2>&1 &
+    assert "emulator window appears" wait_for_window
+    window_titles | sed 's/^/       window: /'
+    sleep 3
+    assert "emulator still running after 3 s" app_running
+    command -v grim > /dev/null && grim "$T/launch.png" && echo "       screenshot: $T/launch.png"
+    wineserver -k
+}
+
+for phase in "${@:-install launch uninstall}"; do "phase_$phase"; done
 finish

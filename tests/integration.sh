@@ -70,5 +70,9 @@ phase_launch() {
     wineserver -k
 }
 
-for phase in "${@:-install launch uninstall}"; do "phase_$phase"; done
+phases=("$@")
+[ $# -gt 0 ] || phases=(install launch uninstall)
+for phase in "${phases[@]}"; do
+    if declare -F "phase_$phase" > /dev/null; then "phase_$phase"; else fail "unknown phase: $phase"; fi
+done
 finish

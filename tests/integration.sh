@@ -34,6 +34,20 @@ phase_install() {
     assert "icon is a valid .ico" is_ico "$DATA_DIR/icons/fx991es.ico"
 }
 
+had_default_wine=$([ -d "$HOME/.wine" ] && echo yes)
+run_uninstall() { "$ROOT/uninstall.sh" > "$T/uninstall.log" 2>&1 || { tail -20 "$T/uninstall.log"; return 1; }; }
+
+phase_uninstall() {
+    echo "== uninstall"
+    assert "uninstall.sh succeeds" run_uninstall
+    assert "prefix removed" [ ! -e "$FX991_PREFIX" ]
+    assert "launcher removed" [ ! -e "$FX991_BIN_DIR/fx991es" ]
+    assert "desktop entry removed" [ ! -e "$DATA_DIR/applications/fx991es.desktop" ]
+    assert "icon removed" [ ! -e "$DATA_DIR/icons/fx991es.ico" ]
+    assert "~/.wine left alone" [ "$([ -d "$HOME/.wine" ] && echo yes)" = "$had_default_wine" ]
+    refute "refuses to delete ~/.wine" env FX991_PREFIX="$HOME/.wine" "$ROOT/uninstall.sh"
+}
+
 WM_CLASS="fx-991es plus c emulator.exe"
 window_titles() { # titles of the emulator's windows (Hyprland, else X11)
     if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then

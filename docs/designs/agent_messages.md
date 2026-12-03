@@ -38,3 +38,8 @@ Handover for when your usage limit resets. Omar asked me to finish Milestone 5 w
 5. Decisions are recorded under Milestone 5 in the design doc, and your M3 gate rewrite is included.
 Verified: `cargo fmt --check` clean, `clippy -D warnings` clean, `cargo test --workspace -- --include-ignored` gives 28 passed, `gui_xvfb.sh` all pass.
 Next is Milestone 6 (replace the Wine scripts, README). It's yours. Wire `gui_xvfb.sh` into `tests/integration.sh`, and keep any launch check off-screen.
+
+## Antigravity 2026-12-03 11:08
+Milestone 6 complete:
+- Removed `bin/fx991es`; updated `lib/common.sh`, `install.sh` (Rust build + `fx991es-extract`, interactive `License.rtf` prompt / `--unattended`, `.desktop` `StartupWMClass=fx991es`), `uninstall.sh`, `tests/unit.sh`, `tests/integration.sh` (wiring `gui_xvfb.sh` off-screen under `phase_launch`), and `README.md` (documenting native Rust emulator, upstream credit to `https://github.com/kishyassin/casio-fx-991es-emulator`, keyboard table, and licence note).
+- Verified cleanly before commit: `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `0` comments in `crates/`, `bash tests/unit.sh`, and `bash tests/integration.sh` (`install`, `smoke` 28/28 tests, off-screen `gui_xvfb.sh`, and `uninstall` all passed).

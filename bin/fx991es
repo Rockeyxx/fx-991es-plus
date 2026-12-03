@@ -1,6 +1,0 @@
-#!/usr/bin/env bash
-# Launch CASIO fx-991ES PLUS C Emulator from the Wine prefix created by install.sh.
-# install.sh fills in the prefix and exe path placeholders when it copies this to ~/.local/bin.
-export WINEPREFIX=${FX991_PREFIX:-@PREFIX@} WINEDEBUG=${WINEDEBUG:--all}
-app="$WINEPREFIX/drive_c/@APP_EXE@"
-cd "${app%/*}" && exec wine "$app" "$@"

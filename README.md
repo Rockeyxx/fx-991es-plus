@@ -1,17 +1,15 @@
-# fx-991ES PLUS C Emulator on Linux
+# fx-991ES PLUS C Native Emulator for Linux
 
-Scripts that install CASIO's fx-991ES PLUS C Emulator Ver. 4.00, a Windows app, on Linux using Wine.
+A native Linux emulator for CASIO's **fx-991ES PLUS C Ver. 4.00** hardware (LAPIS nX-U8/100 CPU, segmented memory bus, 96x31 dot-matrix LCD with 18 status indicators, and original skin/keypad sprites) written in Rust — no Wine required.
 
-This repo holds no CASIO files. `install.sh` downloads the installer from
-[kishyassin/casio-fx-991es-emulator](https://github.com/kishyassin/casio-fx-991es-emulator)
-at a pinned commit and checks its SHA-256 before using it.
+Adapted and forked from [kishyassin/casio-fx-991es-emulator](https://github.com/kishyassin/casio-fx-991es-emulator). This repository holds **no** proprietary CASIO files; `install.sh` fetches the upstream Ver. 4.00 installer at a pinned commit, verifies its SHA-256, and extracts the ROM, skin bitmaps, key table, icon, and licence text locally on your machine.
 
 ## Requirements
 
-- Wine (tested with Wine 11.17 on Arch Linux / Hyprland)
-  - Arch: `sudo pacman -S wine`
-  - Debian/Ubuntu: `sudo apt install wine`
-- `curl` and coreutils
+- Rust toolchain (`cargo` / `rustc`)
+- `curl` and `coreutils`
+- Linux desktop session (Wayland or X11)
+- Optional (for off-screen GUI integration test `tests/gui_xvfb.sh`): `xvfb-run`, `xdotool`, `imagemagick`
 
 ## Install
 
@@ -21,9 +19,10 @@ cd fx-911es-plus
 ./install.sh
 ```
 
-The CASIO setup wizard opens so you can read and accept the licence.
-`./install.sh --unattended` skips the wizard. If you already have the
-installer, pass its path: `./install.sh "fx-991ES PLUS C Emulator Ver.4.00.exe"`.
+`install.sh` extracts `License.rtf` from the installer and prompts you to accept the CASIO licence terms before installing when run interactively.
+
+- Skip the interactive prompt: `./install.sh --unattended`
+- Reuse a local installer `.exe`: `./install.sh "fx-991ES PLUS C Emulator Ver.4.00.exe"`
 
 ## Run
 
@@ -31,56 +30,59 @@ installer, pass its path: `./install.sh "fx-991ES PLUS C Emulator Ver.4.00.exe"`
 fx991es
 ```
 
-You can also start it from your app launcher, where it's listed as "fx-991ES PLUS C Emulator".
+Or open **"fx-991ES PLUS C Emulator"** from your application launcher (searchable via `calc`, `casio`, `fx-991`).
+
+### Keyboard Shortcuts
+
+| Host Key | Calculator Key |
+|---|---|
+| `0`–`9`, `.` | `0`–`9`, `.` |
+| `+`, `-`, `*`, `/`, `(`, `)`, `^` | `+`, `-`, `×`, `÷`, `(`, `)`, `x^■` |
+| `Enter` or `=` | `=` |
+| `Backspace` | `DEL` |
+| `Escape` | `AC` |
+| Arrow keys | Replay pad (`▲`, `▼`, `◀`, `▶`) |
+| `F1` or `Tab` | `SHIFT` |
+| `F2` or Left `Ctrl` | `ALPHA` |
+| `F3` | `MODE` |
+| `F12` | `ON` |
+| `s` / `c` / `t` / `l` / `g` | `sin` / `cos` / `tan` / `ln` / `log` |
+
+(`SHIFT` and `ALPHA` are bound to `F1`/`Tab` and `F2`/`Ctrl` rather than PC `Shift` so shifted characters such as `+`, `*`, `(`, `)`, `^` type cleanly in one keystroke.)
 
 ## Uninstall
 
 ```bash
-./uninstall.sh          # keeps the cached installer
-./uninstall.sh --purge  # deletes it too
+./uninstall.sh          # keeps ~/.cache/fx991esplusc/installer.exe
+./uninstall.sh --purge  # deletes cached installer too
 ```
 
-## Where things go
+## Where Things Go
 
 | What | Path |
 |---|---|
-| Wine prefix (only this app) | `~/.local/share/wineprefixes/casio-fx991esplusc` |
-| Launcher | `~/.local/bin/fx991es` |
-| Menu entry and icon | `~/.local/share/applications/fx991es.desktop`, `~/.local/share/icons/fx991es.ico` |
-| Downloaded installer | `~/.cache/fx991esplusc/` |
+| Extracted ROM (`rom.bin`), skin BMPs, `assets.json`, `License.rtf` | `~/.local/share/fx991es/` (override with `FX991_DATA_DIR`) |
+| Native binary | `~/.local/bin/fx991es` (override with `FX991_BIN_DIR`) |
+| Desktop entry & icon | `~/.local/share/applications/fx991es.desktop`, `~/.local/share/icons/fx991es.ico` |
+| Cached installer (reused on reinstall) | `~/.cache/fx991esplusc/` |
 
-Set `FX991_PREFIX` to use a different prefix. Your default `~/.wine` is never touched.
+## How It Works
 
-## How it works
+Clean-room analysis via [REA](https://github.com/morluto/rea) recovered the installer archive layout, the CASIO hardware/host memory bridge (`0x8e00..0x8e02`), the 96x31 + 18-indicator LCD VRAM mapping (`0xf800..0xf9ff`), and the LAPIS nX-U8/100 LARGE-model execution semantics:
 
-Analysis with [REA](https://github.com/morluto/rea) showed that the upstream `.exe`
-is a 42 KB wrapper stub with CASIO's real installer, an InstallShield MSI, stored
-inside it as a resource. `install.sh` therefore never runs the stub:
-
-1. Download the `.exe` and check its SHA-256.
-2. Cut out the MSI (bytes 65932 to 65932 + 14090752) and check its SHA-256 too.
-3. Create a fresh Wine prefix with Mono and Gecko turned off (the emulator is a
-   native MFC/C++ app and needs neither), then run `wine msiexec` on the MSI.
-4. Install a launcher, a `.desktop` entry, and the app's own 256 px icon,
-   copied out of the installed `.exe`.
-
-The MSI already ships what the emulator needs: the MFC/MSVC 2010 runtimes, the
-two calculator fonts and its registry keys. No winetricks packages are required.
-
-In testing, the emulator went straight to the calculator with no activation prompt.
+1. **Native Asset Extractor (`crates/fx991es-extract`):** Downloads/verifies the `.exe`, carves the inner MSI (`offset 65932`, `length 14090752`), unpacks the embedded MSZIP CAB streams in Rust (`msi` + `cab`), executes the six x86 `WriteCodeMemory` ROM-reconstruction routines via a bounded `iced-x86` interpreter (`ROM_SHA256`), and exports skin sprites, 50-key geometry (`assets.json`), `License.rtf`, and `fx991es.ico`.
+2. **nX-U8 Core & Peripherals (`crates/fx991es-core`):** Emulates the nX-U8/100 LARGE memory model (`PC`/`CSR`, `LR`/`LCSR`, `ELR`/`ECSR`, `DSR`, `STPACP`/`SBYCON`), interrupt table (`XI0INT`, `TM0INT`), the `0x8e00` host bridge, and the LCD VRAM decoder.
+3. **Desktop UI (`crates/fx991es-ui`):** `eframe`/`egui` application rendering the faceplate, pressed/normal button sprites, 18 indicators, and 96x31 dot-matrix LCD with dedicated CPU thread synchronization.
 
 ## Tests
 
 ```bash
-bash tests/unit.sh         # fast, no Wine
-bash tests/integration.sh  # install, launch (needs a desktop session), uninstall
+bash tests/unit.sh         # fast unit tests (no network or cached installer)
+bash tests/integration.sh  # end-to-end install, real-ROM 1+2=3 smoke test, off-screen Xvfb GUI test, uninstall
 ```
 
-The integration tests use a throwaway prefix and leave your real install alone.
+The integration suite uses an isolated throwaway root and runs GUI checks inside `xvfb-run` so your real installation and active display are untouched.
 
-## Licence note
+## Licence Note
 
-The emulator is proprietary CASIO software, sold as a "Single License" product.
-This repo doesn't contain or redistribute any of it; the files come from the
-third-party upstream repo when you run the installer. Make sure you're entitled
-to use it.
+The emulator ROM and graphical skin assets are proprietary CASIO software, sold as a "Single License" product. This repository contains no CASIO binaries or art; files are downloaded from [kishyassin/casio-fx-991es-emulator](https://github.com/kishyassin/casio-fx-991es-emulator) and extracted locally when you run `./install.sh`. Ensure you are entitled to use them.

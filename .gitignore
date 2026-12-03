@@ -7,3 +7,10 @@
 *.rtf
 *.pdf
 *.part
+*.bin
+*.bmp
+*.png
+*.ico
+assets.json
+traces/
+/target/

@@ -1,0 +1,7 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/fx991es-core",
+    "crates/fx991es-extract",
+    "crates/fx991es-ui",
+]

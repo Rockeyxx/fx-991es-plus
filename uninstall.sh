@@ -15,6 +15,8 @@ if [ -d "$FX991_DATA_DIR" ]; then
     resolved=$(realpath -m "$FX991_DATA_DIR")
     [ -n "$resolved" ] && [ "$resolved" != "/" ] && [ "$resolved" != "$(realpath -m "$HOME")" ] && [ "$resolved" != "$(realpath -m "$DATA_DIR")" ] ||
         die "refusing to delete unsafe FX991_DATA_DIR: $FX991_DATA_DIR"
+    [ -f "$FX991_DATA_DIR/rom.bin" ] && [ -f "$FX991_DATA_DIR/assets.json" ] && sha256_ok "$FX991_DATA_DIR/rom.bin" "$ROM_SHA256" ||
+        die "refusing to delete $FX991_DATA_DIR: missing verified emulator assets (rom.bin + assets.json)"
     echo "Removing $FX991_DATA_DIR"
     rm -rf -- "$FX991_DATA_DIR"
 fi

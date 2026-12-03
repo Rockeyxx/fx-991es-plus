@@ -61,6 +61,11 @@ phase_uninstall() {
     assert "binary removed" [ ! -e "$FX991_BIN_DIR/fx991es" ]
     assert "desktop entry removed" [ ! -e "$DATA_DIR/applications/fx991es.desktop" ]
     assert "icon removed" [ ! -e "$DATA_DIR/icons/fx991es.ico" ]
+    mkdir -p "$T/unrelated"
+    printf 'keep\n' > "$T/unrelated/important.txt"
+    refute "refuses to delete FX991_DATA_DIR without emulator assets" \
+        env FX991_DATA_DIR="$T/unrelated" "$ROOT/uninstall.sh"
+    assert "unrelated file survives refused uninstall" [ -f "$T/unrelated/important.txt" ]
 }
 
 phases=("$@")

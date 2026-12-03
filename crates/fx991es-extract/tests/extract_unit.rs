@@ -1,4 +1,4 @@
-use fx991es_core::assets::{AssetsManifest, KeyEntry, Rect};
+use fx991es_core::assets::{AssetsManifest, KeyEntry, Rect, SkinAssets};
 use fx991es_extract::{
     carve_msi_from_installer, run_rom_init_x86, sha256_hex, wrap_dib_as_bmp, wrap_dib_as_ico,
     MSI_LENGTH, MSI_OFFSET,
@@ -92,23 +92,27 @@ fn bounded_x86_runner_executes_stack_chunk_write_code_memory() {
 
 #[test]
 fn assets_manifest_round_trip() {
-    let manifest = AssetsManifest {
-        rom_sha256: "abc".into(),
-        face_bmp: "face.bmp".into(),
-        face_width: 387,
-        face_height: 822,
+    let make_skin = |face: &str, w: u32, h: u32| SkinAssets {
+        face_bmp: face.into(),
+        face_width: w,
+        face_height: h,
         display_pos: Rect {
-            x: 58,
-            y: 144,
-            w: 270,
-            h: 112,
+            x: 48,
+            y: 104,
+            w: 192,
+            h: 62,
         },
         symbol_pos: Rect {
-            x: 58,
-            y: 132,
-            w: 270,
-            h: 12,
+            x: 41,
+            y: 96,
+            w: 206,
+            h: 8,
         },
+        symbol_on_bmp: "symbol_on.bmp".into(),
+        symbol_off_bmp: "symbol_off.bmp".into(),
+        symbol_x_ends: [
+            5, 11, 18, 30, 45, 60, 85, 99, 113, 120, 127, 134, 146, 159, 177, 184, 191, 206,
+        ],
         keys: vec![KeyEntry {
             name: "[SHIFT]".into(),
             ko: 128,
@@ -124,7 +128,14 @@ fn assets_manifest_round_trip() {
             },
         }],
     };
+    let manifest = AssetsManifest {
+        rom_sha256: "abc".into(),
+        small: make_skin("small/face.bmp", 289, 582),
+        large: make_skin("large/face.bmp", 405, 816),
+    };
     let json = serde_json::to_string(&manifest).unwrap();
     let parsed: AssetsManifest = serde_json::from_str(&json).unwrap();
     assert_eq!(manifest, parsed);
+    assert_eq!(parsed.skin(false).face_width, 289);
+    assert_eq!(parsed.skin(true).face_width, 405);
 }

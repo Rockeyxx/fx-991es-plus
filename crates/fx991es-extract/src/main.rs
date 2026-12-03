@@ -51,10 +51,12 @@ fn main() {
         Ok(manifest) => {
             println!("Extracted ROM SHA-256: {}", manifest.rom_sha256);
             println!(
-                "Extracted skin ({}x{}, {} keys) to {}",
-                manifest.face_width,
-                manifest.face_height,
-                manifest.keys.len(),
+                "Extracted skins small {}x{} / large {}x{} ({} keys) to {}",
+                manifest.small.face_width,
+                manifest.small.face_height,
+                manifest.large.face_width,
+                manifest.large.face_height,
+                manifest.small.keys.len(),
                 out_dir.display()
             );
         }

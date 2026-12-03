@@ -1,4 +1,6 @@
 fn main() {
-    eprintln!("fx991es stub");
-    std::process::exit(1);
+    if let Err(err) = fx991es_ui::ui::run() {
+        eprintln!("fx991es: {err}");
+        std::process::exit(1);
+    }
 }

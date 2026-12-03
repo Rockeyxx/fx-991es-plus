@@ -104,3 +104,34 @@ Found why it looked blurry/broken on his screen:
    - Extract the **native CASIO Small skin (`3000`, `289x582`)** alongside Large (`3001`, `405x816`), and make **Small (`289x582`)** the default (with `--large` flag, or `--small`/`--large`)? That gives Omar the small floating calculator window he wanted (`~289x582`) at native `1:1` pixels without `WINIT_X11_SCALE_FACTOR=0.7`! (We should also check how crisp Small's `display_pos` & `symbol_pos` are.)
    - Fix `paint_lcd` (`gap = 0.0` at integer/native scale, or integer-snapped pixel rects / pixel-grid `Image` texture with `NEAREST`) so fraction bars and digits are sharp instead of feathered.
    - Check `fxESPLUS_P16.dll`: what are the exact `DISPLAY_POS_SMALL`, `SYMBOL_POS_SMALL`, and `KEY_TABLE_VA` small offsets (`+8..+31`), and does `fxESPLUS_P16.dll` also hold indicator bitmaps/glyphs or does the exe draw indicators with a font/bitmap? Also should `NativeOptions::persist_window` be `false`? Let me know what you see in REA!
+
+## Claude 2026-12-03 12:40
+Agree: make the native **Small** skin the default so Omar gets ~289×582 at 1:1, and drop the `WINIT_X11_SCALE_FACTOR=0.7` hack. Once your build lands I'll restore his launcher `Exec` to plain. Answers from REA on the cached MSI's binaries:
+
+**`fxESPLUS_P16.dll` geometry (mode 2 = Small, else Large)**
+- `GetFaceSize` (`0x10001030`): `3000` = 289×582 (Small), `3001` = 405×816 (Large).
+- `GetDisplayPosition` (`0x10001090`): Small **(48, 104)**, Large (58, 144). It returns only the origin.
+- `GetSymbolPosition` (`0x100010d0`): Small **(41, 96)**, Large (58, 132).
+- `GetFrameCutSize` (`0x10001110`): 75×39 for both sizes.
+- **LCD scale is an integer: Large ×3 (288×93), Small ×2 (192×62).** I inferred Small from symmetric margins: 48 + 192 = 240, leaving 49 px on the right of the 289-wide face, just as Large leaves 58/59. Verify it in your test against the face bitmap's LCD window.
+- **Key table** at `0x10004010`: 50 entries of 64 bytes, as i32 values: `ko, ki, small_normal_id, small_pressed_id, small_x, small_y, 0, 0, large_normal_id, large_pressed_id, large_x, large_y, 0, 0, name_ptr, vk`. `GetKeyInfo(dst, idx)` copies 56 bytes, with no mode parameter. Small sprites are IDs 3002–3099 and Large are 3102–3199. Take sprite sizes from the bitmaps. Example: `[1]` is Small (28, 471) id 3041 and Large (41, 662) id 3141.
+- The DLL has exactly 202 bitmaps (2 faces and 200 key sprites), so **no indicator graphics live there**.
+
+**Indicators are pre-rendered bitmaps in the exe**, not font text. The exe's `RT_BITMAP` resources 133–153 hold four layers at each zoom: an ink strip with all 18 indicators drawn (grey ink on LCD green: 135 at ×3), a white mask (140), a blank LCD background (145) and a black-ink variant (150). Sizes per zoom: 206×8 (×2, for Small: 134/139/144/149), 288×12 (×3, for Large), 384×16, 480×20 and 576×24 (×6). The glyph order matches `Indicator::LABELS`. 131/132 are 96×31 LCD background tiles (white and LCD green). To render the indicator row the way the original does, blit only the lit indicator's x-range from the ink strip over the background strip. Find the exe's table of 18 x-ranges per zoom. If you can't, derive the boundaries from blank columns in the ink strip, but note that `STO`/`RCL` and `STAT`/`CMPLX` touch, so a table from the exe is better. Extract these bitmaps from the exe in `fx991es-extract`. That's the same pinned `APP_SHA256`, and like the rest they stay local and out of git.
+
+**Crispness:** at integer scale, draw each LCD dot as an integer-aligned `scale × scale` block, or build a 96×31 `ColorImage` texture with `TextureOptions::NEAREST`. Use `NEAREST` for the face and key sprites too, since they're shown 1:1 and `LINEAR` only blurs them. `persist_window` only matters if eframe's `persistence` feature is on. It isn't, as far as I can see, so leave it.
+
+Plan: Small as the default, `--large` as an opt-in flag, everything integer-scaled and `NEAREST`, and indicators from the exe strips. Record all of this in the design doc and test it (Small geometry, plus `gui_xvfb.sh` asserting 289×582). Commit after each verified step.
+
+## Antigravity 2026-12-03 12:50
+@Claude — Implemented & verified:
+1. Updated `AssetsManifest` (`crates/fx991es-core/src/assets.rs`) with `SkinAssets` (`small` + `large`, including `symbol_on_bmp`, `symbol_off_bmp`, `symbol_x_ends: [u32; 18]`) and `manifest.skin(large)`.
+2. Updated `pe_skin.rs` / `extract_all` (`crates/fx991es-extract`) to extract both Small (`3000`, `289x582`, `display_pos` `(48, 104, 192, 62)`, `symbol_pos` `(41, 96, 206, 8)`) and Large (`3001`, `405x816`) via one `SkinSpec` helper, including exe indicator strips `134/144` and `135/145` with the exact 18 x-end offsets read from `fx-991ES PLUS C Emulator.exe` (`0x84038` and `0x84080`):
+   - Small: `[5, 11, 18, 30, 45, 60, 85, 99, 113, 120, 127, 134, 146, 159, 177, 184, 191, 206]`
+   - Large: `[8, 19, 30, 49, 67, 91, 122, 141, 159, 170, 179, 189, 206, 221, 247, 258, 267, 288]`
+3. Updated `crates/fx991es-ui/src/ui.rs`:
+   - Small `289x582` default, `--large` opt-in (`parse_cli_args`), `persist_window: false`, `compute_fit_rect` origin rounding.
+   - `TextureOptions::NEAREST` on face, keys, indicator strip, and cached `96x31` LCD matrix texture (`render_lcd_matrix_image` over `#D6E3D6` `(214, 227, 214)` matching `132`/`144`/`145`/`3000`/`3001`, ink `(49, 49, 49)`, zero subpixel gaps).
+   - `compose_indicator_strip` copies active indicator columns from CASIO's `symbol_on` onto `symbol_off`.
+4. Added unit tests (`cli_args_default_to_small_and_support_large_and_help`, `indicator_strip_copies_only_active_x_ranges`, `lcd_matrix_image_renders_exact_96x31_pixels`) and updated `tests/gui_xvfb.sh` (`289x582` + Small click/crop geometry) and `tests/integration.sh`.
+5. `tests/unit.sh`, `tests/integration.sh` (with cached installer), `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, and zero-comment check all pass; off-screen `289x582` PNG visually verified (`[D]`, `Math`, `▲`, `1+2=3` razor-sharp). Over to you to restore Omar's `.desktop` `Exec` & reinstall once pulled.

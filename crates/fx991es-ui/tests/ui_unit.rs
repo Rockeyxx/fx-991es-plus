@@ -1,8 +1,10 @@
 use eframe::egui;
-use fx991es_core::assets::{AssetsManifest, KeyEntry, Rect};
+use fx991es_core::assets::{KeyEntry, Rect, SkinAssets};
+use fx991es_core::peripherals::lcd::{decode_vram, LCD_HEIGHT, LCD_WIDTH};
 use fx991es_ui::ui::{
-    build_viewport, compute_fit_rect, fixed_window_size, hit_test_key, map_egui_key_to_matrix,
-    map_text_char_to_matrix, pointer_key_events, scale_rect,
+    build_viewport, compose_indicator_strip, compute_fit_rect, fixed_window_size, hit_test_key,
+    map_egui_key_to_matrix, map_text_char_to_matrix, parse_cli_args, pointer_key_events,
+    render_lcd_matrix_image, scale_rect, CliAction,
 };
 
 fn primary(x: f32, y: f32, pressed: bool) -> egui::Event {
@@ -152,31 +154,85 @@ fn fit_rect_preserves_calculator_aspect_ratio() {
 
 #[test]
 fn fixed_window_size_and_viewport_lock_calculator_dimensions() {
-    let manifest = AssetsManifest {
-        rom_sha256: String::new(),
-        face_bmp: "skin/face_l.bmp".to_string(),
-        face_width: 405,
-        face_height: 816,
+    let skin = SkinAssets {
+        face_bmp: "skin/small/face.bmp".to_string(),
+        face_width: 289,
+        face_height: 582,
         display_pos: Rect {
-            x: 58,
-            y: 144,
-            w: 288,
-            h: 93,
+            x: 48,
+            y: 104,
+            w: 192,
+            h: 62,
         },
         symbol_pos: Rect {
-            x: 58,
-            y: 132,
-            w: 288,
-            h: 12,
+            x: 41,
+            y: 96,
+            w: 206,
+            h: 8,
         },
+        symbol_on_bmp: "skin/small/symbol_on.bmp".to_string(),
+        symbol_off_bmp: "skin/small/symbol_off.bmp".to_string(),
+        symbol_x_ends: [
+            5, 11, 18, 30, 45, 60, 85, 99, 113, 120, 127, 134, 146, 159, 177, 184, 191, 206,
+        ],
         keys: Vec::new(),
     };
-    assert_eq!(fixed_window_size(&manifest), [405.0, 816.0]);
-    let vp = build_viewport(&manifest, None);
-    let expected = Some(egui::vec2(405.0, 816.0));
+    assert_eq!(fixed_window_size(&skin), [289.0, 582.0]);
+    let vp = build_viewport(&skin, None);
+    let expected = Some(egui::vec2(289.0, 582.0));
     assert_eq!(vp.resizable, Some(false));
     assert_eq!(vp.maximize_button, Some(false));
     assert_eq!(vp.inner_size, expected);
     assert_eq!(vp.min_inner_size, expected);
     assert_eq!(vp.max_inner_size, expected);
+}
+
+#[test]
+fn cli_args_default_to_small_and_support_large_and_help() {
+    assert_eq!(parse_cli_args([]), Ok(CliAction::Run { large: false }));
+    assert_eq!(
+        parse_cli_args(["--small"]),
+        Ok(CliAction::Run { large: false })
+    );
+    assert_eq!(
+        parse_cli_args(["--large"]),
+        Ok(CliAction::Run { large: true })
+    );
+    assert_eq!(parse_cli_args(["--help"]), Ok(CliAction::Help));
+    assert!(parse_cli_args(["--bogus"]).is_err());
+}
+
+#[test]
+fn indicator_strip_copies_only_active_x_ranges() {
+    let off = egui::ColorImage::new([20, 2], egui::Color32::WHITE);
+    let on = egui::ColorImage::new([20, 2], egui::Color32::BLACK);
+    let mut ends = [20u32; 18];
+    for (i, slot) in ends.iter_mut().enumerate() {
+        *slot = (i as u32 + 1).min(20);
+    }
+    let mut active = [false; 18];
+    active[0] = true;
+    active[2] = true;
+
+    let out = compose_indicator_strip(&off, &on, &ends, &active, false);
+    assert_eq!(out.pixels[0], egui::Color32::BLACK);
+    assert_eq!(out.pixels[1], egui::Color32::WHITE);
+    assert_eq!(out.pixels[2], egui::Color32::BLACK);
+    assert_eq!(out.pixels[3], egui::Color32::WHITE);
+
+    let off_out = compose_indicator_strip(&off, &on, &ends, &active, true);
+    assert!(off_out.pixels.iter().all(|&p| p == egui::Color32::WHITE));
+}
+
+#[test]
+fn lcd_matrix_image_renders_exact_96x31_pixels() {
+    let mut vram = [0u8; 512];
+    vram[0x10] = 0x80;
+    let frame = decode_vram(&vram, false);
+    let bg = egui::Color32::from_rgb(214, 227, 214);
+    let ink = egui::Color32::from_rgb(49, 49, 49);
+    let img = render_lcd_matrix_image(&frame, bg, ink);
+    assert_eq!(img.size, [LCD_WIDTH, LCD_HEIGHT]);
+    assert_eq!(img.pixels[0], ink);
+    assert_eq!(img.pixels[1], bg);
 }

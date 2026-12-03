@@ -101,7 +101,12 @@ pub fn extract_all(
     fs::write(out_dir.join("License.rtf"), &payloads.license_rtf)
         .map_err(|e| format!("failed to write License.rtf: {e}"))?;
 
-    let manifest = pe_skin::extract_skin_assets(&payloads.skin_dll, out_dir, rom_sha256)?;
+    let manifest = pe_skin::extract_skin_assets(
+        &payloads.skin_dll,
+        &payloads.emulator_exe,
+        out_dir,
+        rom_sha256,
+    )?;
     save_manifest(out_dir, &manifest)?;
 
     if let Some(parent) = icon_out.parent() {

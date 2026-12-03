@@ -23,14 +23,33 @@ pub struct KeyEntry {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AssetsManifest {
-    pub rom_sha256: String,
+pub struct SkinAssets {
     pub face_bmp: String,
     pub face_width: u32,
     pub face_height: u32,
     pub display_pos: Rect,
     pub symbol_pos: Rect,
+    pub symbol_on_bmp: String,
+    pub symbol_off_bmp: String,
+    pub symbol_x_ends: [u32; 18],
     pub keys: Vec<KeyEntry>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AssetsManifest {
+    pub rom_sha256: String,
+    pub small: SkinAssets,
+    pub large: SkinAssets,
+}
+
+impl AssetsManifest {
+    pub fn skin(&self, large: bool) -> &SkinAssets {
+        if large {
+            &self.large
+        } else {
+            &self.small
+        }
+    }
 }
 
 pub fn load_manifest(dir: &Path) -> Result<AssetsManifest, String> {

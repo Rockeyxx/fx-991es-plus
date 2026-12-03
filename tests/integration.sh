@@ -30,7 +30,7 @@ phase_install() {
     assert "rom.bin extracted" [ -f "$FX991_DATA_DIR/rom.bin" ]
     assert "rom.bin matches ROM_SHA256" sha256_ok "$FX991_DATA_DIR/rom.bin" "$ROM_SHA256"
     assert "assets.json extracted" [ -f "$FX991_DATA_DIR/assets.json" ]
-    assert "face.bmp extracted" [ -f "$FX991_DATA_DIR/skin/face.bmp" ]
+    assert "face.bmp extracted" test -f "$FX991_DATA_DIR/skin/small/face.bmp" -a -f "$FX991_DATA_DIR/skin/large/face.bmp"
     assert "binary installed" [ -x "$FX991_BIN_DIR/fx991es" ]
     assert "desktop entry runs binary" grep -qx "Exec=\"$FX991_BIN_DIR/fx991es\"" "$DATA_DIR/applications/fx991es.desktop"
     assert "desktop StartupWMClass matches app_id" grep -qx "StartupWMClass=fx991es" "$DATA_DIR/applications/fx991es.desktop"

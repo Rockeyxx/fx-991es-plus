@@ -1,6 +1,6 @@
 use eframe::egui;
-use fx991es_core::assets::{load_manifest, resolve_data_dir, AssetsManifest, KeyEntry, Rect};
-use fx991es_core::peripherals::lcd::{decode_vram, Indicator, LCD_HEIGHT, LCD_WIDTH};
+use fx991es_core::assets::{load_manifest, resolve_data_dir, KeyEntry, Rect, SkinAssets};
+use fx991es_core::peripherals::lcd::{decode_vram, LcdFrame, LCD_HEIGHT, LCD_WIDTH};
 use fx991es_core::peripherals::{Emulator, HostEvent, KeyEvent, SharedHostState};
 use std::collections::HashSet;
 use std::env;
@@ -15,8 +15,8 @@ pub fn compute_fit_rect(avail: egui::Rect, face_w: f32, face_h: f32) -> egui::Re
         .max(0.1);
     let w = face_w * scale;
     let h = face_h * scale;
-    let x = avail.left() + (avail.width() - w) * 0.5;
-    let y = avail.top() + (avail.height() - h) * 0.5;
+    let x = (avail.left() + (avail.width() - w) * 0.5).round();
+    let y = (avail.top() + (avail.height() - h) * 0.5).round();
     egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(w, h))
 }
 
@@ -175,11 +175,62 @@ struct KeyTextures {
     pressed: egui::TextureHandle,
 }
 
+pub fn compose_indicator_strip(
+    off: &egui::ColorImage,
+    on: &egui::ColorImage,
+    x_ends: &[u32; 18],
+    indicators: &[bool; 18],
+    powered_off: bool,
+) -> egui::ColorImage {
+    let mut out = off.clone();
+    if powered_off || off.size != on.size {
+        return out;
+    }
+    let [w, h] = out.size;
+    let mut x_start = 0usize;
+    for (idx, &end_u32) in x_ends.iter().enumerate() {
+        let x_end = (end_u32 as usize).min(w);
+        if indicators[idx] {
+            for y in 0..h {
+                let row = y * w;
+                for x in x_start..x_end {
+                    out.pixels[row + x] = on.pixels[row + x];
+                }
+            }
+        }
+        x_start = x_end;
+    }
+    out
+}
+
+pub fn render_lcd_matrix_image(
+    frame: &LcdFrame,
+    bg: egui::Color32,
+    ink: egui::Color32,
+) -> egui::ColorImage {
+    let mut img = egui::ColorImage::new([LCD_WIDTH, LCD_HEIGHT], bg);
+    for y in 0..LCD_HEIGHT {
+        let row = y * LCD_WIDTH;
+        for x in 0..LCD_WIDTH {
+            if frame.pixel(x, y) {
+                img.pixels[row + x] = ink;
+            }
+        }
+    }
+    img
+}
+
 pub struct CalcApp {
-    manifest: AssetsManifest,
+    skin: SkinAssets,
     shared: Arc<SharedHostState>,
     face_texture: egui::TextureHandle,
     key_textures: Vec<KeyTextures>,
+    symbol_on: egui::ColorImage,
+    symbol_off: egui::ColorImage,
+    symbol_texture: egui::TextureHandle,
+    lcd_texture: egui::TextureHandle,
+    lcd_bg: egui::Color32,
+    last_lcd: Option<([u8; 512], bool)>,
     active_pointer_key: Option<usize>,
     pressed_keys: HashSet<(u8, u8)>,
     prev_left_ctrl: bool,
@@ -190,7 +241,7 @@ impl CalcApp {
     fn new(
         cc: &eframe::CreationContext<'_>,
         data_dir: &Path,
-        manifest: AssetsManifest,
+        skin: SkinAssets,
         shared: Arc<SharedHostState>,
         cpu_thread: JoinHandle<()>,
     ) -> Result<Self, String> {
@@ -199,33 +250,55 @@ impl CalcApp {
             egui_ctx.request_repaint();
         }));
 
-        let face_img = load_color_image(&data_dir.join(&manifest.face_bmp))?;
-        let face_texture = cc
-            .egui_ctx
-            .load_texture("face", face_img, egui::TextureOptions::LINEAR);
+        let face_img = load_color_image(&data_dir.join(&skin.face_bmp))?;
+        let face_texture =
+            cc.egui_ctx
+                .load_texture("face", face_img, egui::TextureOptions::NEAREST);
 
-        let mut key_textures = Vec::with_capacity(manifest.keys.len());
-        for (idx, key) in manifest.keys.iter().enumerate() {
+        let symbol_on = load_color_image(&data_dir.join(&skin.symbol_on_bmp))?;
+        let symbol_off = load_color_image(&data_dir.join(&skin.symbol_off_bmp))?;
+        let lcd_bg = symbol_off
+            .pixels
+            .first()
+            .copied()
+            .unwrap_or(egui::Color32::from_rgb(214, 227, 214));
+        let symbol_texture =
+            cc.egui_ctx
+                .load_texture("symbols", symbol_off.clone(), egui::TextureOptions::NEAREST);
+        let lcd_texture = cc.egui_ctx.load_texture(
+            "lcd",
+            egui::ColorImage::new([LCD_WIDTH, LCD_HEIGHT], lcd_bg),
+            egui::TextureOptions::NEAREST,
+        );
+
+        let mut key_textures = Vec::with_capacity(skin.keys.len());
+        for (idx, key) in skin.keys.iter().enumerate() {
             let normal_img = load_color_image(&data_dir.join(&key.normal_bmp))?;
             let pressed_img = load_color_image(&data_dir.join(&key.pressed_bmp))?;
             let normal = cc.egui_ctx.load_texture(
                 format!("key_{idx}_n"),
                 normal_img,
-                egui::TextureOptions::LINEAR,
+                egui::TextureOptions::NEAREST,
             );
             let pressed = cc.egui_ctx.load_texture(
                 format!("key_{idx}_p"),
                 pressed_img,
-                egui::TextureOptions::LINEAR,
+                egui::TextureOptions::NEAREST,
             );
             key_textures.push(KeyTextures { normal, pressed });
         }
 
         Ok(Self {
-            manifest,
+            skin,
             shared,
             face_texture,
             key_textures,
+            symbol_on,
+            symbol_off,
+            symbol_texture,
+            lcd_texture,
+            lcd_bg,
+            last_lcd: None,
             active_pointer_key: None,
             pressed_keys: HashSet::new(),
             prev_left_ctrl: false,
@@ -300,70 +373,33 @@ impl CalcApp {
         }
     }
 
-    fn paint_lcd(&self, painter: &egui::Painter, fit: egui::Rect, scale: f32) {
+    fn paint_lcd(&mut self, painter: &egui::Painter, fit: egui::Rect, scale: f32) {
         let vram = *self.shared.vram.lock().unwrap();
         let powered_off = *self.shared.powered_off.lock().unwrap();
-        let frame = decode_vram(&vram, powered_off);
 
-        let sym_rect = scale_rect(fit, scale, self.manifest.symbol_pos);
-        let disp_rect = scale_rect(fit, scale, self.manifest.display_pos);
-        let lcd_bg_rect = sym_rect.union(disp_rect);
-        let bg_color = if powered_off {
-            egui::Color32::from_rgb(154, 164, 145)
-        } else {
-            egui::Color32::from_rgb(195, 207, 184)
-        };
-        painter.rect_filled(lcd_bg_rect, 2.0, bg_color);
+        if self.last_lcd != Some((vram, powered_off)) {
+            let frame = decode_vram(&vram, powered_off);
+            let sym_img = compose_indicator_strip(
+                &self.symbol_off,
+                &self.symbol_on,
+                &self.skin.symbol_x_ends,
+                &frame.indicators,
+                powered_off,
+            );
+            self.symbol_texture
+                .set(sym_img, egui::TextureOptions::NEAREST);
 
-        if powered_off {
-            return;
+            let ink = egui::Color32::from_rgb(49, 49, 49);
+            let lcd_img = render_lcd_matrix_image(&frame, self.lcd_bg, ink);
+            self.lcd_texture.set(lcd_img, egui::TextureOptions::NEAREST);
+            self.last_lcd = Some((vram, powered_off));
         }
 
-        let ink = egui::Color32::from_rgb(24, 32, 24);
-        let slot_w = sym_rect.width() / (Indicator::LABELS.len() as f32);
-        let font = egui::FontId::proportional((sym_rect.height() * 0.72).max(7.0));
-        for (idx, label) in Indicator::LABELS.iter().enumerate() {
-            if frame.indicators[idx] {
-                let pos = egui::pos2(
-                    sym_rect.left() + (idx as f32 + 0.5) * slot_w,
-                    sym_rect.center().y,
-                );
-                let half = sym_rect.height() * 0.3;
-                let tri = match *label {
-                    "▲" => Some([(-1.0, 1.0), (1.0, 1.0), (0.0, -1.0)]),
-                    "▼" => Some([(-1.0, -1.0), (1.0, -1.0), (0.0, 1.0)]),
-                    _ => None,
-                };
-                if let Some(pts) = tri {
-                    painter.add(egui::Shape::convex_polygon(
-                        pts.iter()
-                            .map(|(dx, dy)| pos + egui::vec2(dx * half, dy * half))
-                            .collect(),
-                        ink,
-                        egui::Stroke::NONE,
-                    ));
-                } else {
-                    painter.text(pos, egui::Align2::CENTER_CENTER, *label, font.clone(), ink);
-                }
-            }
-        }
-
-        let px_w = disp_rect.width() / (LCD_WIDTH as f32);
-        let px_h = disp_rect.height() / (LCD_HEIGHT as f32);
-        let gap = (0.15 * scale).min(0.4);
-        for y in 0..LCD_HEIGHT {
-            let py = disp_rect.top() + (y as f32) * px_h;
-            for x in 0..LCD_WIDTH {
-                if frame.pixel(x, y) {
-                    let px = disp_rect.left() + (x as f32) * px_w;
-                    let r = egui::Rect::from_min_size(
-                        egui::pos2(px, py),
-                        egui::vec2((px_w - gap).max(1.0), (px_h - gap).max(1.0)),
-                    );
-                    painter.rect_filled(r, 0.0, ink);
-                }
-            }
-        }
+        let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+        let sym_rect = scale_rect(fit, scale, self.skin.symbol_pos);
+        let disp_rect = scale_rect(fit, scale, self.skin.display_pos);
+        painter.image(self.symbol_texture.id(), sym_rect, uv, egui::Color32::WHITE);
+        painter.image(self.lcd_texture.id(), disp_rect, uv, egui::Color32::WHITE);
     }
 }
 
@@ -375,15 +411,15 @@ impl eframe::App for CalcApp {
             .frame(egui::Frame::NONE.fill(egui::Color32::from_rgb(26, 28, 30)))
             .show(ctx, |ui| {
                 let avail = ui.available_rect_before_wrap();
-                let face_w = self.manifest.face_width as f32;
-                let face_h = self.manifest.face_height as f32;
+                let face_w = self.skin.face_width as f32;
+                let face_h = self.skin.face_height as f32;
                 let fit = compute_fit_rect(avail, face_w, face_h);
                 let scale = fit.width() / face_w;
 
                 ui.allocate_rect(fit, egui::Sense::click_and_drag());
                 let events = ctx.input(|i| i.events.clone());
                 let (sent, active) = pointer_key_events(
-                    &self.manifest.keys,
+                    &self.skin.keys,
                     fit,
                     scale,
                     &events,
@@ -398,7 +434,7 @@ impl eframe::App for CalcApp {
                 let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
                 painter.image(self.face_texture.id(), fit, uv, egui::Color32::WHITE);
 
-                for (idx, key) in self.manifest.keys.iter().enumerate() {
+                for (idx, key) in self.skin.keys.iter().enumerate() {
                     let rect = scale_rect(fit, scale, key.rect);
                     let is_down = self.active_pointer_key == Some(idx)
                         || self.pressed_keys.contains(&(key.ko, key.ki));
@@ -422,15 +458,31 @@ impl eframe::App for CalcApp {
     }
 }
 
-pub fn fixed_window_size(manifest: &AssetsManifest) -> [f32; 2] {
-    [manifest.face_width as f32, manifest.face_height as f32]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CliAction {
+    Run { large: bool },
+    Help,
 }
 
-pub fn build_viewport(
-    manifest: &AssetsManifest,
-    icon: Option<egui::IconData>,
-) -> egui::ViewportBuilder {
-    let size = fixed_window_size(manifest);
+pub fn parse_cli_args<'a>(args: impl IntoIterator<Item = &'a str>) -> Result<CliAction, String> {
+    let mut large = false;
+    for arg in args {
+        match arg {
+            "--help" | "-h" => return Ok(CliAction::Help),
+            "--large" => large = true,
+            "--small" => large = false,
+            other => return Err(format!("unknown argument: {other}")),
+        }
+    }
+    Ok(CliAction::Run { large })
+}
+
+pub fn fixed_window_size(skin: &SkinAssets) -> [f32; 2] {
+    [skin.face_width as f32, skin.face_height as f32]
+}
+
+pub fn build_viewport(skin: &SkinAssets, icon: Option<egui::IconData>) -> egui::ViewportBuilder {
+    let size = fixed_window_size(skin);
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("fx-991ES PLUS C Emulator")
         .with_app_id("fx991es")
@@ -446,15 +498,19 @@ pub fn build_viewport(
 }
 
 pub fn run() -> Result<(), String> {
-    let args: Vec<String> = env::args().collect();
-    if args.iter().any(|a| a == "-h" || a == "--help") {
-        println!("Usage: fx991es");
-        println!("Runs the native fx-991ES PLUS C emulator using FX991_DATA_DIR assets.");
-        return Ok(());
-    }
+    let args: Vec<String> = env::args().skip(1).collect();
+    let large = match parse_cli_args(args.iter().map(String::as_str))? {
+        CliAction::Help => {
+            println!("Usage: fx991es [--large]");
+            println!("Runs the native fx-991ES PLUS C emulator using FX991_DATA_DIR assets.");
+            return Ok(());
+        }
+        CliAction::Run { large } => large,
+    };
 
     let data_dir = resolve_data_dir();
     let manifest = load_manifest(&data_dir)?;
+    let skin = manifest.skin(large).clone();
     let rom_path = data_dir.join("rom.bin");
     let rom =
         fs::read(&rom_path).map_err(|e| format!("failed to read {}: {e}", rom_path.display()))?;
@@ -473,10 +529,11 @@ pub fn run() -> Result<(), String> {
         })
         .map_err(|e| format!("failed to spawn CPU thread: {e}"))?;
 
-    let viewport = build_viewport(&manifest, load_icon_data(&data_dir));
+    let viewport = build_viewport(&skin, load_icon_data(&data_dir));
 
     let options = eframe::NativeOptions {
         viewport,
+        persist_window: false,
         ..Default::default()
     };
 
@@ -484,7 +541,7 @@ pub fn run() -> Result<(), String> {
         "fx991es",
         options,
         Box::new(move |cc| {
-            let app = CalcApp::new(cc, &data_dir, manifest, shared, cpu_thread)
+            let app = CalcApp::new(cc, &data_dir, skin, shared, cpu_thread)
                 .map_err(Box::<dyn std::error::Error + Send + Sync>::from)?;
             Ok(Box::new(app))
         }),

@@ -21,6 +21,18 @@ if [ -d "$FX991_DATA_DIR" ]; then
     rm -rf -- "$FX991_DATA_DIR"
 fi
 
+if [ -d "$LEGACY_WINE_PREFIX" ]; then
+    [ "$(realpath -m "$LEGACY_WINE_PREFIX")" != "$(realpath -m "$HOME/.wine")" ] ||
+        die "refusing to delete ~/.wine"
+    [ -f "$LEGACY_WINE_PREFIX/drive_c/$LEGACY_APP_EXE" ] ||
+        die "$LEGACY_WINE_PREFIX has no legacy CASIO emulator in it; not deleting"
+    if command -v wineserver > /dev/null; then
+        WINEPREFIX="$LEGACY_WINE_PREFIX" WINEDEBUG=-all wineserver -k 2> /dev/null || true
+    fi
+    echo "Removing legacy Wine prefix $LEGACY_WINE_PREFIX"
+    rm -rf -- "$LEGACY_WINE_PREFIX"
+fi
+
 rm -f -- "$BIN_DIR/fx991es" "$DATA_DIR/applications/fx991es.desktop" "$DATA_DIR/icons/fx991es.ico"
 [ "${1:-}" != --purge ] || rm -rf -- "$CACHE_DIR"
 echo "Uninstalled."

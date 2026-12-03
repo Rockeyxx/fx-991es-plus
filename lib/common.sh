@@ -17,6 +17,8 @@ CACHE_DIR=${XDG_CACHE_HOME:-$HOME/.cache}/fx991esplusc
 BIN_DIR=${FX991_BIN_DIR:-$HOME/.local/bin}
 DATA_DIR=${XDG_DATA_HOME:-$HOME/.local/share}
 FX991_DATA_DIR=${FX991_DATA_DIR:-$DATA_DIR/fx991es}
+LEGACY_WINE_PREFIX=${FX991_PREFIX:-$DATA_DIR/wineprefixes/casio-fx991esplusc}
+LEGACY_APP_EXE="Program Files (x86)/CASIO/fx-ES PLUS Emulator Ver. 4/fx-991ES PLUS C Emulator/fx-991ES PLUS C Emulator.exe"
 
 carve() {
     dd if="$1" bs=4M iflag=skip_bytes,count_bytes skip="$2" count="$3" status=none ${4:+"of=$4"}

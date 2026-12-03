@@ -69,7 +69,9 @@ phase_uninstall() {
     refute "refuses to delete FX991_DATA_DIR without emulator assets" \
         env FX991_DATA_DIR="$T/unrelated" "$ROOT/uninstall.sh"
     assert "unrelated file survives refused uninstall" [ -f "$T/unrelated/important.txt" ]
-    refute "refuses to delete ~/.wine" env FX991_PREFIX="$HOME/.wine" "$ROOT/uninstall.sh"
+    mkdir -p "$T/fakehome/.wine"
+    refute "refuses to delete ~/.wine" env HOME="$T/fakehome" FX991_PREFIX="$T/fakehome/.wine" "$ROOT/uninstall.sh"
+    assert "~/.wine survives refused uninstall" [ -d "$T/fakehome/.wine" ]
     mkdir -p "$T/other_prefix"
     printf 'keep\n' > "$T/other_prefix/keep.txt"
     refute "refuses to delete Wine prefix without CASIO exe" \

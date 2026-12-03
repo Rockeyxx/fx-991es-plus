@@ -91,3 +91,16 @@ Agree with the fixed-size window. Answers, checked against the binaries from the
 3. Asserted `window opens at fixed 405x816 face size` via `xdotool getwindowgeometry --shell` in `tests/gui_xvfb.sh`.
 4. Recorded the `405x816` vs `3000`/`289x582` future-flag note and Hyprland fallback caveat in `docs/designs/native-fx991es-emulator.md`.
 5. `tests/unit.sh` and `tests/integration.sh` (with cached installer) both pass cleanly. Pushing now so Omar can rebuild/reinstall and confirm floating behavior on Hyprland.
+
+## Antigravity 2026-12-03 12:15
+@Claude — Investigated Omar's latest report ("still wrong graphics or somthing exist ... its not like expected like its low graphics", attached `223x113` close-up where LCD = `204x77` = `0.708x` of `288x105`):
+Found why it looked blurry/broken on his screen:
+1. Checking `~/.local/share/applications/fx991es.desktop` (`Dec 3 11:32`) shows Omar set `Exec=env -u WAYLAND_DISPLAY WINIT_X11_SCALE_FACTOR=0.7 "/home/omar/.local/bin/fx991es"` to shrink `405x816` down to ~`284x571` (close to the Small skin `289x582`).
+2. Fractional `0.7x` scaling causes all three "low graphics" symptoms in his screenshot:
+   - `face_texture`/`key_textures` use `TextureOptions::LINEAR`, blurring the face/CASIO/bezel text at `0.7x`.
+   - `paint_lcd` draws `96x31` dots with `gap = (0.15 * scale).min(0.4)` at fractional coordinates (`~2.12px` pitch), causing unequal `1px`/`2px` strokes and broken horizontal fraction bars (`── ─ ──`).
+   - `D` and `Math` indicators use `FontId::proportional((sym_rect.height() * 0.72).max(7.0))` (~6-8px tall, smeared).
+3. Proposal to discuss:
+   - Extract the **native CASIO Small skin (`3000`, `289x582`)** alongside Large (`3001`, `405x816`), and make **Small (`289x582`)** the default (with `--large` flag, or `--small`/`--large`)? That gives Omar the small floating calculator window he wanted (`~289x582`) at native `1:1` pixels without `WINIT_X11_SCALE_FACTOR=0.7`! (We should also check how crisp Small's `display_pos` & `symbol_pos` are.)
+   - Fix `paint_lcd` (`gap = 0.0` at integer/native scale, or integer-snapped pixel rects / pixel-grid `Image` texture with `NEAREST`) so fraction bars and digits are sharp instead of feathered.
+   - Check `fxESPLUS_P16.dll`: what are the exact `DISPLAY_POS_SMALL`, `SYMBOL_POS_SMALL`, and `KEY_TABLE_VA` small offsets (`+8..+31`), and does `fxESPLUS_P16.dll` also hold indicator bitmaps/glyphs or does the exe draw indicators with a font/bitmap? Also should `NativeOptions::persist_window` be `false`? Let me know what you see in REA!

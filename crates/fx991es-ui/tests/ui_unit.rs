@@ -7,6 +7,28 @@ use fx991es_ui::ui::{
     render_lcd_matrix_image, scale_rect, CliAction,
 };
 
+#[test]
+fn typed_key_flashes_pressed_then_clears() {
+    use std::collections::{HashMap, HashSet};
+    use std::time::{Duration, Instant};
+    let t0 = Instant::now();
+    let held: HashSet<(u8, u8)> = [(4, 16)].into_iter().collect();
+    let mut flashes: HashMap<(u8, u8), Instant> = HashMap::new();
+    fx991es_ui::ui::start_key_flash(&mut flashes, (1, 1), t0);
+
+    let (down, next) = fx991es_ui::ui::visible_pressed_keys(&held, &mut flashes, t0);
+    assert!(down.contains(&(1, 1)));
+    assert!(down.contains(&(4, 16)));
+    assert_eq!(next, Some(fx991es_ui::ui::KEY_FLASH));
+
+    let later = t0 + fx991es_ui::ui::KEY_FLASH + Duration::from_millis(1);
+    let (down, next) = fx991es_ui::ui::visible_pressed_keys(&held, &mut flashes, later);
+    assert!(!down.contains(&(1, 1)));
+    assert!(down.contains(&(4, 16)));
+    assert_eq!(next, None);
+    assert!(flashes.is_empty());
+}
+
 fn primary(x: f32, y: f32, pressed: bool) -> egui::Event {
     egui::Event::PointerButton {
         pos: egui::pos2(x, y),

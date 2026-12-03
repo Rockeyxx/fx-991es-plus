@@ -2,12 +2,31 @@ use eframe::egui;
 use fx991es_core::assets::{load_manifest, resolve_data_dir, KeyEntry, Rect, SkinAssets};
 use fx991es_core::peripherals::lcd::{decode_vram, LcdFrame, LCD_HEIGHT, LCD_WIDTH};
 use fx991es_core::peripherals::{Emulator, HostEvent, KeyEvent, SharedHostState};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+pub const KEY_FLASH: Duration = Duration::from_millis(120);
+
+pub fn start_key_flash(flashes: &mut HashMap<(u8, u8), Instant>, key: (u8, u8), now: Instant) {
+    flashes.insert(key, now + KEY_FLASH);
+}
+
+pub fn visible_pressed_keys(
+    held: &HashSet<(u8, u8)>,
+    flashes: &mut HashMap<(u8, u8), Instant>,
+    now: Instant,
+) -> (HashSet<(u8, u8)>, Option<Duration>) {
+    flashes.retain(|_, until| *until > now);
+    let mut down = held.clone();
+    down.extend(flashes.keys().copied());
+    let next = flashes.values().map(|until| *until - now).min();
+    (down, next)
+}
 
 pub fn compute_fit_rect(avail: egui::Rect, face_w: f32, face_h: f32) -> egui::Rect {
     let scale = (avail.width() / face_w)
@@ -233,6 +252,7 @@ pub struct CalcApp {
     last_lcd: Option<([u8; 512], bool)>,
     active_pointer_key: Option<usize>,
     pressed_keys: HashSet<(u8, u8)>,
+    key_flashes: HashMap<(u8, u8), Instant>,
     prev_left_ctrl: bool,
     cpu_thread: Option<JoinHandle<()>>,
 }
@@ -301,6 +321,7 @@ impl CalcApp {
             last_lcd: None,
             active_pointer_key: None,
             pressed_keys: HashSet::new(),
+            key_flashes: HashMap::new(),
             prev_left_ctrl: false,
             cpu_thread: Some(cpu_thread),
         })
@@ -329,6 +350,7 @@ impl CalcApp {
                     egui::Event::Text(txt) => {
                         for ch in txt.chars() {
                             if let Some((ko, ki)) = map_text_char_to_matrix(ch) {
+                                start_key_flash(&mut self.key_flashes, (ko, ki), Instant::now());
                                 to_send.push((ko, ki, true));
                                 to_send.push((ko, ki, false));
                             }
@@ -434,10 +456,15 @@ impl eframe::App for CalcApp {
                 let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
                 painter.image(self.face_texture.id(), fit, uv, egui::Color32::WHITE);
 
+                let (down, next_flash_end) =
+                    visible_pressed_keys(&self.pressed_keys, &mut self.key_flashes, Instant::now());
+                if let Some(wait) = next_flash_end {
+                    ctx.request_repaint_after(wait);
+                }
                 for (idx, key) in self.skin.keys.iter().enumerate() {
                     let rect = scale_rect(fit, scale, key.rect);
-                    let is_down = self.active_pointer_key == Some(idx)
-                        || self.pressed_keys.contains(&(key.ko, key.ki));
+                    let is_down =
+                        self.active_pointer_key == Some(idx) || down.contains(&(key.ko, key.ki));
                     let tex = if is_down {
                         &self.key_textures[idx].pressed
                     } else {

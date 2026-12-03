@@ -15,8 +15,8 @@ The CASIO installer is downloaded from [kishyassin/casio-fx-991es-emulator](http
 ## Install
 
 ```bash
-git clone https://github.com/Rockeyxx/fx-911es-plus
-cd fx-911es-plus
+git clone https://github.com/Rockeyxx/fx-991es-plus
+cd fx-991es-plus
 ./install.sh
 ```
 
@@ -89,5 +89,7 @@ bash tests/integration.sh  # end-to-end install, real-ROM 1+2=3 smoke test, off-
 The integration suite uses an isolated throwaway root and runs GUI checks inside `xvfb-run` so your real installation and active display are untouched.
 
 ## Licence Note
+
+The code in this repository is released under the [MIT License](LICENSE). That covers this project's own code only, not CASIO's software.
 
 The emulator ROM and graphical skin assets are proprietary CASIO software, sold as a "Single License" product. This repository contains no CASIO binaries or art; files are downloaded from [kishyassin/casio-fx-991es-emulator](https://github.com/kishyassin/casio-fx-991es-emulator) and extracted locally when you run `./install.sh`. Ensure you are entitled to use them.

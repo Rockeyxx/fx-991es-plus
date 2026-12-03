@@ -8,7 +8,7 @@
 
 ## Overview
 
-This project replaces the current Wine-based wrapper in `fx-911es-plus` with a native Linux CASIO fx-991ES PLUS C (Ver. 4.00) emulator written in Rust. The upstream Windows installer (`fx-991ES PLUS C Emulator Ver.4.00.exe`) comes from the forked/upstream repository [kishyassin/casio-fx-991es-emulator](https://github.com/kishyassin/casio-fx-991es-emulator) (pinned at commit `88292296b70f4dc5eaefbd6b686b5e7e2e9ed9cc`). Instead of running CASIO's Windows binaries through Wine, the native emulator extracts the Ver. 4.00 ROM image, skin bitmaps, and layout/keymap tables from the downloaded installer at setup time and executes the ROM directly on a native Rust nX-U8 CPU and peripheral implementation.
+This project replaces the current Wine-based wrapper in `fx-991es-plus` with a native Linux CASIO fx-991ES PLUS C (Ver. 4.00) emulator written in Rust. The upstream Windows installer (`fx-991ES PLUS C Emulator Ver.4.00.exe`) is downloaded from the upstream repository [kishyassin/casio-fx-991es-emulator](https://github.com/kishyassin/casio-fx-991es-emulator) (pinned at commit `88292296b70f4dc5eaefbd6b686b5e7e2e9ed9cc`). Instead of running CASIO's Windows binaries through Wine, the native emulator extracts the Ver. 4.00 ROM image, skin bitmaps, and layout/keymap tables from the downloaded installer at setup time and executes the ROM directly on a native Rust nX-U8 CPU and peripheral implementation.
 
 ## The Problem
 
@@ -203,7 +203,6 @@ The repository is structured as a three-crate Rust Cargo workspace (`crates/fx99
 ### Additional Resources
 
 *   Upstream Windows installer source: [kishyassin/casio-fx-991es-emulator](https://github.com/kishyassin/casio-fx-991es-emulator) (commit `88292296b70f4dc5eaefbd6b686b5e7e2e9ed9cc`)
-*   Prior Wine-based plan: [2026-10-18-fx991es-linux.md](../superpowers/plans/2026-10-18-fx991es-linux.md)
 *   Existing constants and carve helpers: [lib/common.sh](../../lib/common.sh)
 
 --------------------------------------------------------------------------------

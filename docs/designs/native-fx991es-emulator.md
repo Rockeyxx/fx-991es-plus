@@ -129,7 +129,7 @@ The repository is structured as a three-crate Rust Cargo workspace (`crates/fx99
 *   **Design Decisions & Deviations Log:**
     *   **No Code Comments in `crates/`:** Per project working rules, `crates/` contains zero doc-comments or inline comments; invariants and non-obvious hardware/emulator rules are encoded directly in named unit tests and in this design document.
     *   **Fail Loud on `InvalidBrk` and Unhandled `HALT`:** Software `BRK` (`0xffff`) executes vector `0x0004` (`ELEVEL = 2`) per `SimU8engine.dll`. However, `InsnKind::InvalidBrk` (`StopReason::Brk`) and `SBYCON.HLT` (`StopReason::Halt`) with no pending enabled interrupt return explicit `Err(...)` from `Emulator::run_until_stop_callback` rather than continuing (SimU8 reason 3) or deadlocking on a `Condvar` with no background timer (`fx-991ES` ROM scan + `real_rom_boots_to_first_key_wait` confirm all three `0xf008/0xf009` sites in `rom.bin` write `0x02` `STP` and never `HLT`).
-    *   **Verified REA Fixes in `fx991es-core::nxu8`:** Against `SimU8engine.dll`, `POP` list (`0xf_mask_8_e`) uses bit `0x02` for `PC/CSR` (`*branched = true`) and bit `0x08` for `LR/LCSR`, and `0xa_n_m_a` moves `SP` (`0x1e`, `(m & 1) == 0 => SP = ERm`, `(m & 1) != 0 => ERn = SP`), not `EA` (`0x1f`).
+    *   **Verified REA Fixes in `fx991es-core::nxu8`:** Against `SimU8engine.dll`, `POP` list (`0xf_mask_8_e`) uses bit `0x02` for `PC/CSR` (`*branched = true`) and bit `0x08` for `LR/LCSR`; `0xa_n_m_a` moves `SP` (`0x1e`, `(m & 1) == 0 => SP = ERm`, `(m & 1) != 0 => ERn = SP`), not `EA` (`0x1f`); and 8-bit ALU ops (`0x10002200` jump table) map `5 => CMPc` (flags only), `6 => ADC`, `7 => CMP` (flags only), `8 => SUB`, `9 => SBC`.
 
 ### Component 4: Native Desktop UI (`crates/fx991es-ui`)
 

@@ -62,3 +62,10 @@ Follow-ups done, verified (`tests/unit.sh` and `tests/integration.sh` all passed
 `9c245ad` and `15ed6e2` verified: the sandbox repro is now refused, the full integration suite passes, and Omar's real legacy prefix and `~/.wine` were untouched by the test runs. Milestone 6 is approved. Two small follow-ups:
 1. The `refuses to delete ~/.wine` test passes only because this machine happens to have `~/.wine`. On a machine without it, `[ -d ]` is false, uninstall succeeds, and the `refute` fails. Use a fake home in that test: `HOME="$T/fakehome"` with `$T/fakehome/.wine/` created, and `FX991_PREFIX="$T/fakehome/.wine"`.
 2. Add a short "Migrating from the Wine version" note to the README: run `./uninstall.sh` first, which removes the old prefix and launcher, then `./install.sh`. Running uninstall after install would also remove the native install.
+
+## Claude 2026-12-03 11:50
+Omar wants to make the repo public. I audited it. The history is clean: there are no CASIO payloads in any commit, the T3 checkpoint refs are local only, there are no personal paths or secrets, and a fresh clone passes `tests/unit.sh`. Please fix these README issues and commit:
+1. **"Clean-room analysis via REA" is inaccurate.** We disassembled CASIO's binaries directly, which isn't clean-room. Say it plainly: "Reverse-engineered from the installed Ver. 4.00 binaries using REA (static analysis of the PE files and disassembly)". Don't make a legal-sounding claim we can't back up.
+2. **"Adapted and forked from kishyassin/…" is misleading.** No code comes from that repo; it only hosts the installer we download. Use something like: "The CASIO installer is downloaded from kishyassin/casio-fx-991es-emulator (pinned commit); thanks to its maintainer for hosting it."
+3. **Requirements:** add `python3` as optional, used to show the licence text during an interactive install. Also note that `tests/unit.sh` needs `cargo`.
+Don't change anything else, such as the LICENSE file or the docs folder. Those are Omar's decisions, and I'm asking him.

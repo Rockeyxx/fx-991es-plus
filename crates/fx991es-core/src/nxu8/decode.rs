@@ -357,7 +357,7 @@ fn alu_8bit(cpu: &mut Cpu, op: u8, n: u8, rhs: u8) {
             cpu.r[usize::from(n & 0x0f)] = res;
             set_zs(cpu, res);
         }
-        5 => {
+        6 => {
             let c = u16::from(cpu.flag_c());
             let prev_z = cpu.flag_z();
             let sum = u16::from(lhs) + u16::from(rhs) + c;
@@ -369,24 +369,18 @@ fn alu_8bit(cpu: &mut Cpu, op: u8, n: u8, rhs: u8) {
             cpu.set_flag(PSW_OV, signed_ov_add(lhs, rhs, res));
             cpu.set_flag(PSW_HC, (lhs & 0x0f) + (rhs & 0x0f) + (c as u8) > 0x0f);
         }
-        6 => {
+        7 | 8 => {
             let diff = i16::from(lhs) - i16::from(rhs);
             let res = diff as u8;
+            if op == 8 {
+                cpu.r[usize::from(n & 0x0f)] = res;
+            }
             cpu.set_flag(PSW_C, diff < 0);
             set_zs(cpu, res);
             cpu.set_flag(PSW_OV, signed_ov_sub(lhs, rhs, res));
             cpu.set_flag(PSW_HC, (lhs & 0x0f) < (rhs & 0x0f));
         }
-        7 => {
-            let diff = i16::from(lhs) - i16::from(rhs);
-            let res = diff as u8;
-            cpu.r[usize::from(n & 0x0f)] = res;
-            cpu.set_flag(PSW_C, diff < 0);
-            set_zs(cpu, res);
-            cpu.set_flag(PSW_OV, signed_ov_sub(lhs, rhs, res));
-            cpu.set_flag(PSW_HC, (lhs & 0x0f) < (rhs & 0x0f));
-        }
-        8 | 9 => {
+        5 | 9 => {
             let c = i16::from(cpu.flag_c());
             let prev_z = cpu.flag_z();
             let diff = i16::from(lhs) - i16::from(rhs) - c;

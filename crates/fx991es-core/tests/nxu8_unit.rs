@@ -127,10 +127,10 @@ fn alu_adc_z_chaining_mul_div_daa_das_and_shifts() {
     emit(0x01ff);
     emit(0xe080);
     emit(0xed08);
-    emit(0x5100);
+    emit(0x6100);
     emit(0x0200);
     emit(0xed0f);
-    emit(0x5200);
+    emit(0x6200);
     emit(0x0407);
     emit(0x0309);
     emit(0xf434);
@@ -178,6 +178,49 @@ fn alu_adc_z_chaining_mul_div_daa_das_and_shifts() {
         cpu.step().unwrap();
     }
     assert_eq!(u16::from_le_bytes([cpu.r[10], cpu.r[11]]), 0xfffe);
+}
+
+#[test]
+fn alu_cmp_sub_cmpc_sbc_preserve_or_write_destination() {
+    let mut rom = build_test_rom(0x8e00, 0x0100);
+    let mut pc = 0x0100usize;
+    let mut emit = |w: u16| {
+        write_word(&mut rom, pc, w);
+        pc += 2;
+    };
+    emit(0x0010);
+    emit(0x705f);
+    emit(0x0125);
+    emit(0x8018);
+    emit(0xed08);
+    emit(0x5124);
+    emit(0x0210);
+    emit(0xed08);
+    emit(0x8219);
+
+    let mut cpu = Cpu::new(rom);
+    cpu.step().unwrap();
+    cpu.step().unwrap();
+    assert_eq!(cpu.r[0], 0x10);
+    assert!(cpu.flag_c());
+    assert!(!cpu.flag_z());
+
+    cpu.step().unwrap();
+    cpu.step().unwrap();
+    assert_eq!(cpu.r[0], 0xeb);
+    assert!(cpu.flag_c());
+
+    cpu.step().unwrap();
+    cpu.step().unwrap();
+    assert_eq!(cpu.r[1], 0x25);
+    assert!(!cpu.flag_c());
+    assert!(!cpu.flag_z());
+
+    cpu.step().unwrap();
+    cpu.step().unwrap();
+    cpu.step().unwrap();
+    assert_eq!(cpu.r[2], 0xea);
+    assert!(cpu.flag_c());
 }
 
 #[test]

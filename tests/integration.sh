@@ -56,8 +56,11 @@ run_uninstall() { "$ROOT/uninstall.sh" > "$T/uninstall.log" 2>&1 || { tail -20 "
 
 phase_uninstall() {
     echo "== uninstall"
+    mkdir -p "$(dirname "$LEGACY_WINE_PREFIX/drive_c/$LEGACY_APP_EXE")"
+    touch "$LEGACY_WINE_PREFIX/drive_c/$LEGACY_APP_EXE"
     assert "uninstall.sh succeeds" run_uninstall
     assert "FX991_DATA_DIR removed" [ ! -e "$FX991_DATA_DIR" ]
+    assert "legacy Wine prefix removed" [ ! -e "$LEGACY_WINE_PREFIX" ]
     assert "binary removed" [ ! -e "$FX991_BIN_DIR/fx991es" ]
     assert "desktop entry removed" [ ! -e "$DATA_DIR/applications/fx991es.desktop" ]
     assert "icon removed" [ ! -e "$DATA_DIR/icons/fx991es.ico" ]
@@ -66,6 +69,12 @@ phase_uninstall() {
     refute "refuses to delete FX991_DATA_DIR without emulator assets" \
         env FX991_DATA_DIR="$T/unrelated" "$ROOT/uninstall.sh"
     assert "unrelated file survives refused uninstall" [ -f "$T/unrelated/important.txt" ]
+    refute "refuses to delete ~/.wine" env FX991_PREFIX="$HOME/.wine" "$ROOT/uninstall.sh"
+    mkdir -p "$T/other_prefix"
+    printf 'keep\n' > "$T/other_prefix/keep.txt"
+    refute "refuses to delete Wine prefix without CASIO exe" \
+        env FX991_PREFIX="$T/other_prefix" "$ROOT/uninstall.sh"
+    assert "other prefix file survives refused uninstall" [ -f "$T/other_prefix/keep.txt" ]
 }
 
 phases=("$@")

@@ -289,7 +289,7 @@ Implementation proceeds across six sequential milestones, keeping existing Wine 
 
 #### 16. `uninstall.sh` (Modify)
 *   **Type / Scope:** Native uninstaller script.
-*   **Rationale / Proposed Changes:** Remove `$BIN_DIR/fx991es`, `$FX991_DATA_DIR`, `$DATA_DIR/applications/fx991es.desktop`, and `$DATA_DIR/icons/fx991es.ico` (plus `$CACHE_DIR` on `--purge`), removing all Wine prefix handling.
+*   **Rationale / Proposed Changes:** Verify `FX991_DATA_DIR` is non-root/non-`$HOME`/non-`$DATA_DIR` and contains verified `rom.bin` (`ROM_SHA256`) + `assets.json` before removing it; also migrate-remove any legacy Wine prefix (`FX991_PREFIX`, default `$DATA_DIR/wineprefixes/casio-fx991esplusc`) using the legacy safety guards (refuse `~/.wine`, require legacy CASIO `.exe`, invoke `wineserver -k` only if installed); remove `$BIN_DIR/fx991es`, `.desktop`, and `.ico` (plus `$CACHE_DIR` on `--purge`).
 
 #### 17. `tests/unit.sh` & `tests/integration.sh` (Modify)
 *   **Type / Scope:** Shell test suites.

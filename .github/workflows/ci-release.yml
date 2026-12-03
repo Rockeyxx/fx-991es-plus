@@ -1,0 +1,56 @@
+name: CI & Release
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Check formatting
+        run: cargo fmt --check
+      - name: Run clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Run unit tests
+        run: bash tests/unit.sh
+
+  appimage:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install AppImage build tools
+        run: sudo apt-get update && sudo apt-get install -y squashfs-tools desktop-file-utils
+      - name: Build AppImage
+        run: bash packaging/build-appimage.sh
+      - name: Smoke test AppImage CLI
+        run: APPIMAGE_EXTRACT_AND_RUN=1 APPIMAGELAUNCHER_DISABLE=1 ./dist/fx991es-x86_64.AppImage --help
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fx991es-x86_64.AppImage
+          path: |
+            dist/fx991es-x86_64.AppImage
+            dist/fx991es-x86_64.AppImage.sha256
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/fx991es-x86_64.AppImage
+            dist/fx991es-x86_64.AppImage.sha256
+          generate_release_notes: true

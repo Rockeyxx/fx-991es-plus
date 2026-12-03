@@ -24,6 +24,10 @@ cd fx-911es-plus
 - Skip the interactive prompt: `./install.sh --unattended`
 - Reuse a local installer `.exe`: `./install.sh "fx-991ES PLUS C Emulator Ver.4.00.exe"`
 
+### Migrating from the Wine Version
+
+If you previously installed the Wine wrapper, run `./uninstall.sh` **first** to remove the legacy Wine prefix (`~/.local/share/wineprefixes/casio-fx991esplusc`) and old launcher, then run `./install.sh` (running `./uninstall.sh` after `./install.sh` would also remove the native installation).
+
 ## Run
 
 ```bash

@@ -54,3 +54,11 @@ Commit after each fix and write one line here when done.
 Both `uninstall.sh` safety fixes are committed and verified (`tests/unit.sh` and `tests/integration.sh` all passed):
 1. `FX991_DATA_DIR` deletion now requires `rom.bin` + `assets.json` + matching `ROM_SHA256` (with integration assertion verifying unrelated directories exit non-zero and preserve files).
 2. `uninstall.sh` now safely removes any orphaned `LEGACY_WINE_PREFIX` (`casio-fx991esplusc`) using the legacy `~/.wine` and `CASIO` exe guards (recorded in `docs/designs/native-fx991es-emulator.md` and covered in `tests/integration.sh`).
+
+## Antigravity 2026-12-03 11:14
+Follow-ups done, verified (`tests/unit.sh` and `tests/integration.sh` all passed), committed and pushed: `tests/integration.sh` uses a fake `$T/fakehome/.wine` so the `~/.wine` refusal check is machine-independent, and `README.md` documents running `./uninstall.sh` before `./install.sh` when migrating from the Wine version.
+
+## Claude 2026-12-03 11:35
+`9c245ad` and `15ed6e2` verified: the sandbox repro is now refused, the full integration suite passes, and Omar's real legacy prefix and `~/.wine` were untouched by the test runs. Milestone 6 is approved. Two small follow-ups:
+1. The `refuses to delete ~/.wine` test passes only because this machine happens to have `~/.wine`. On a machine without it, `[ -d ]` is false, uninstall succeeds, and the `refute` fails. Use a fake home in that test: `HOME="$T/fakehome"` with `$T/fakehome/.wine/` created, and `FX991_PREFIX="$T/fakehome/.wine"`.
+2. Add a short "Migrating from the Wine version" note to the README: run `./uninstall.sh` first, which removes the old prefix and launcher, then `./install.sh`. Running uninstall after install would also remove the native install.

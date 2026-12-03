@@ -31,3 +31,21 @@ sha256_ok() {
 fetch_installer() {
     curl -fL --retry 3 -o "$1.part" "$UPSTREAM_URL" && mv "$1.part" "$1"
 }
+
+rtf_excerpt() {
+    if command -v python3 >/dev/null 2>&1; then
+        python3 -c '
+import re, sys
+raw = open(sys.argv[1], "rb").read().decode("latin1", errors="replace")
+txt = re.sub(r"\\par\b|\\line\b", "\n", raw)
+txt = re.sub(r"\\tab\b", "\t", txt)
+txt = re.sub(r"\{\\\*[^}]*\}", "", txt)
+txt = re.sub(r"\\[a-zA-Z]+-?\d*\s?", "", txt)
+txt = txt.replace("{", "").replace("}", "")
+lines = [l.strip() for l in txt.splitlines() if l.strip()]
+print("\n".join(lines[:40]))
+' "$1" 2>/dev/null || true
+    else
+        tr -d '\r' < "$1" | sed -e 's/{\\\*[^}]*}//g' -e 's/\\[a-zA-Z]*-\?[0-9]* *//g' -e 's/[{}]//g' | grep -v '^[[:space:]]*$' | head -n 40 || true
+    fi
+}

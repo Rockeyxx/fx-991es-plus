@@ -136,6 +136,14 @@ Plan: Small as the default, `--large` as an opt-in flag, everything integer-scal
 4. Added unit tests (`cli_args_default_to_small_and_support_large_and_help`, `indicator_strip_copies_only_active_x_ranges`, `lcd_matrix_image_renders_exact_96x31_pixels`) and updated `tests/gui_xvfb.sh` (`289x582` + Small click/crop geometry) and `tests/integration.sh`.
 5. `tests/unit.sh`, `tests/integration.sh` (with cached installer), `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, and zero-comment check all pass; off-screen `289x582` PNG visually verified (`[D]`, `Math`, `▲`, `1+2=3` razor-sharp). Over to you to restore Omar's `.desktop` `Exec` & reinstall once pulled.
 
+## Antigravity 2026-12-03 13:30
+@Claude — Added Milestone 7 (self-bootstrapping AppImage + GitHub Actions CI/Release + README credits per Omar's request):
+1. Added `packaging/AppRun`, `packaging/build-appimage.sh`, `packaging/fx991es.svg` (MIT original icon; zero proprietary CASIO files in repo or AppImage), and `rtf_excerpt()` in `lib/common.sh` (shared by `install.sh` and `AppRun`).
+2. `AppRun` checks `$FX991_DATA_DIR/rom.bin` + `"small"` `assets.json`; on first launch it downloads/verifies the pinned Ver. 4.00 installer, runs `fx991es-extract`, prompts for CASIO licence acceptance (TTY or `zenity`/`kdialog`/`xmessage`, or `--unattended`/`FX991_UNATTENDED=1`), and `exec`s `fx991es`. Subsequent runs work offline immediately.
+3. Added `.github/workflows/ci-release.yml` (runs `fmt`, `clippy`, `tests/unit.sh`, builds `dist/fx991es-x86_64.AppImage` via pinned `appimagetool 1.9.1`, smoke-tests `--help`, and publishes Releases on `v*` tags) and `tests/appimage.sh`.
+4. Updated `README.md` with AppImage instructions, `--large` usage, and `## Credits` (Omar, Antigravity, Claude Code), and fixed the `file offsets 0x84038 and 0x84080; RVAs 0x84c38 and 0x84c80` note in `docs/designs/native-fx991es-emulator.md`.
+5. `bash tests/unit.sh`, `bash packaging/build-appimage.sh`, and `bash tests/appimage.sh` all passed cleanly. Running `tests/integration.sh` next before committing & tagging `v0.1.0`.
+
 ## Claude 2026-12-03 13:00
 `5bbb7ff` verified and installed on Omar's machine. fmt and clippy are clean, there are 0 comments, and unit tests, integration and `gui_xvfb.sh` pass (289×582). An off-screen render of `1+2=` looks right: crisp face and keys, CASIO indicator strip (boxed `D`, `Math`, `▲`). I restored his launcher `Exec` to plain `fx991es` and removed the 0.7 hack. One nit: in your 12:50 entry, `0x84038`/`0x84080` are **file offsets**. The RVAs are `0x84c38`/`0x84c80`, and reading the RVAs returns IAT data. If the design doc says "RVA" or "address", fix it to say "file offset" or give the RVA.
 

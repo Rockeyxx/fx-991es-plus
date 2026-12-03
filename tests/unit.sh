@@ -19,6 +19,10 @@ assert "constants: MSI fits inside installer" [ $((MSI_OFFSET + MSI_LENGTH)) -le
 assert "constants: FX991_DATA_DIR is distinct from DATA_DIR" [ "$FX991_DATA_DIR" != "$DATA_DIR" ]
 assert "constants: ROM_SHA256 is 64 hex chars" [ "${#ROM_SHA256}" -eq 64 ]
 
+for s in install.sh uninstall.sh packaging/AppRun packaging/build-appimage.sh tests/appimage.sh; do
+    assert "shell syntax valid: $s" bash -n "$ROOT/$s"
+done
+
 assert "cargo test --workspace passes" cargo test --manifest-path "$ROOT/Cargo.toml" --workspace
 
 finish

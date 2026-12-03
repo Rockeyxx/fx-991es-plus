@@ -6,13 +6,26 @@ The CASIO installer is downloaded from [kishyassin/casio-fx-991es-emulator](http
 
 ## Requirements
 
-- Rust toolchain (`cargo` / `rustc`)
-- `curl` and `coreutils`
+- **AppImage release:** `curl` and `coreutils` on Linux x86_64 (no Rust toolchain needed)
+- **Building from source (`./install.sh`):** Rust toolchain (`cargo` / `rustc`), `curl`, and `coreutils`
 - Linux desktop session (Wayland or X11)
-- Optional: `python3` (formats the licence text shown during an interactive `./install.sh`)
+- Optional: `python3` (formats the licence text shown during interactive setup; `zenity` or `kdialog` for GUI first-run prompts from the AppImage)
 - Optional (for off-screen GUI integration test `tests/gui_xvfb.sh`): `xvfb-run`, `xdotool`, `imagemagick`
 
 ## Install
+
+### AppImage (GitHub Releases, no Rust toolchain required)
+
+Download `fx991es-x86_64.AppImage` from [GitHub Releases](https://github.com/Rockeyxx/fx-991es-plus/releases):
+
+```bash
+chmod +x fx991es-x86_64.AppImage
+./fx991es-x86_64.AppImage
+```
+
+The AppImage ships **no** proprietary CASIO files. On first launch, it fetches the pinned Ver. 4.00 installer, verifies its SHA-256, extracts the ROM and skin assets into `~/.local/share/fx991es/` after you accept the CASIO licence prompt, and starts the emulator (subsequent launches run offline immediately). You can also pass `--unattended` or `FX991_INSTALLER=/path/to/installer.exe`, or build the AppImage locally with `./packaging/build-appimage.sh`.
+
+### Build from Source
 
 ```bash
 git clone https://github.com/Rockeyxx/fx-991es-plus
@@ -32,7 +45,8 @@ If you previously installed the Wine wrapper, run `./uninstall.sh` **first** to 
 ## Run
 
 ```bash
-fx991es
+fx991es          # compact 289x582 window (default)
+fx991es --large  # large 405x816 window
 ```
 
 Or open **"fx-991ES PLUS C Emulator"** from your application launcher (searchable via `calc`, `casio`, `fx-991`).
@@ -88,8 +102,12 @@ bash tests/integration.sh  # end-to-end install, real-ROM 1+2=3 smoke test, off-
 
 The integration suite uses an isolated throwaway root and runs GUI checks inside `xvfb-run` so your real installation and active display are untouched.
 
+## Credits
+
+Reverse-engineered and built in Rust by **Omar** with **Antigravity** and **Claude Code**. Upstream Ver. 4.00 installer hosted by [kishyassin/casio-fx-991es-emulator](https://github.com/kishyassin/casio-fx-991es-emulator), analysed using [REA](https://github.com/morluto/rea).
+
 ## Licence Note
 
 The code in this repository is released under the [MIT License](LICENSE). That covers this project's own code only, not CASIO's software.
 
-The emulator ROM and graphical skin assets are proprietary CASIO software, sold as a "Single License" product. This repository contains no CASIO binaries or art; files are downloaded from [kishyassin/casio-fx-991es-emulator](https://github.com/kishyassin/casio-fx-991es-emulator) and extracted locally when you run `./install.sh`. Ensure you are entitled to use them.
+The emulator ROM and graphical skin assets are proprietary CASIO software, sold as a "Single License" product. Neither this repository nor the release AppImage bundles CASIO binaries or art; files are downloaded from [kishyassin/casio-fx-991es-emulator](https://github.com/kishyassin/casio-fx-991es-emulator) and extracted locally on first setup (`./install.sh` or first AppImage run). Ensure you are entitled to use them.

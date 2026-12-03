@@ -51,17 +51,7 @@ sha256_ok "$FX991_DATA_DIR/rom.bin" "$ROM_SHA256" || die "extracted rom.bin does
 if [ "$unattended" -eq 0 ] && [ -t 0 ] && [ -f "$FX991_DATA_DIR/License.rtf" ]; then
     echo ""
     echo "=== CASIO Software License (extracted from installer) ==="
-    python3 -c '
-import re, sys
-raw = open(sys.argv[1], "rb").read().decode("latin1", errors="replace")
-txt = re.sub(r"\\par\b|\\line\b", "\n", raw)
-txt = re.sub(r"\\tab\b", "\t", txt)
-txt = re.sub(r"\{\\\*[^}]*\}", "", txt)
-txt = re.sub(r"\\[a-zA-Z]+-?\d*\s?", "", txt)
-txt = txt.replace("{", "").replace("}", "")
-lines = [l.strip() for l in txt.splitlines() if l.strip()]
-print("\n".join(lines[:40]))
-' "$FX991_DATA_DIR/License.rtf" 2>/dev/null || true
+    rtf_excerpt "$FX991_DATA_DIR/License.rtf"
     printf "\nAccept CASIO software license terms? [y/N] "
     read -r reply
     case $reply in

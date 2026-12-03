@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+HERE=$(cd "$(dirname "$0")" && pwd)
+. "$HERE/usr/lib/common.sh"
+
+fail() {
+    echo "error: $*" >&2
+    if [ ! -t 0 ]; then
+        if command -v zenity >/dev/null 2>&1; then
+            zenity --error --title="fx-991ES PLUS C Emulator" --text="$*" 2>/dev/null || true
+        elif command -v kdialog >/dev/null 2>&1; then
+            kdialog --error "$*" --title "fx-991ES PLUS C Emulator" 2>/dev/null || true
+        fi
+    fi
+    exit 1
+}
+
+unattended=0
+if [ "${FX991_UNATTENDED:-0}" = "1" ]; then
+    unattended=1
+fi
+forward_args=()
+for arg in "$@"; do
+    case "$arg" in
+        -h|--help)
+            exec "$HERE/usr/bin/fx991es" "$@"
+            ;;
+        --unattended)
+            unattended=1
+            ;;
+        *)
+            forward_args+=("$arg")
+            ;;
+    esac
+done
+
+has_valid_assets() {
+    [ -f "$FX991_DATA_DIR/rom.bin" ] &&
+        sha256_ok "$FX991_DATA_DIR/rom.bin" "$ROM_SHA256" &&
+        [ -f "$FX991_DATA_DIR/assets.json" ] &&
+        grep -q '"small"' "$FX991_DATA_DIR/assets.json"
+}
+
+if ! has_valid_assets; then
+    installer=${FX991_INSTALLER:-}
+    mkdir -p "$CACHE_DIR" "$DATA_DIR/icons"
+    if [ -z "$installer" ]; then
+        installer="$CACHE_DIR/installer.exe"
+        if [ ! -f "$installer" ]; then
+            command -v curl >/dev/null 2>&1 || fail "curl is required on first run to fetch the CASIO installer"
+            if [ ! -t 0 ] && command -v zenity >/dev/null 2>&1; then
+                (
+                    fetch_installer "$installer"
+                ) | zenity --progress --pulsate --auto-close --no-cancel \
+                    --title="fx-991ES PLUS C Emulator" \
+                    --text="Downloading CASIO installer (Ver. 4.00) for local extraction..." 2>/dev/null || true
+                [ -f "$installer" ] || fail "failed to download CASIO installer"
+            else
+                echo "Downloading CASIO installer (upstream commit ${UPSTREAM_COMMIT:0:7})..."
+                fetch_installer "$installer" || fail "failed to download CASIO installer"
+            fi
+        fi
+    fi
+    [ -f "$installer" ] || fail "installer not found: $installer"
+    sha256_ok "$installer" "$INSTALLER_SHA256" || fail "$installer does not match expected SHA-256"
+
+    staging="$FX991_DATA_DIR.staging.$$"
+    icon="$DATA_DIR/icons/fx991es.ico"
+    trap 'rm -rf -- "$staging"' EXIT
+    mkdir -p "$staging"
+
+    "$HERE/usr/bin/fx991es-extract" \
+        --input "$installer" \
+        --out-dir "$staging" \
+        --icon-out "$icon" || fail "failed to extract assets from $installer"
+
+    [ -f "$staging/rom.bin" ] || fail "extractor finished without rom.bin"
+    sha256_ok "$staging/rom.bin" "$ROM_SHA256" || fail "extracted rom.bin does not match expected SHA-256"
+    [ -f "$staging/assets.json" ] || fail "extractor finished without assets.json"
+
+    if [ "$unattended" -eq 0 ] && [ -f "$staging/License.rtf" ]; then
+        excerpt=$(rtf_excerpt "$staging/License.rtf")
+        accepted=0
+        if [ -t 0 ]; then
+            echo ""
+            echo "=== CASIO Software License (extracted from installer) ==="
+            printf '%s\n' "$excerpt"
+            printf "\nAccept CASIO software license terms? [y/N] "
+            read -r reply
+            case "$reply" in
+                [yY]|[yY][eE][sS]) accepted=1 ;;
+            esac
+        elif command -v zenity >/dev/null 2>&1; then
+            if zenity --question \
+                --title="CASIO Software License" \
+                --width=560 \
+                --ok-label="Accept" \
+                --cancel-label="Decline" \
+                --text="First-run setup extracts proprietary CASIO ROM and skin assets locally.\n\n$(printf '%s' "$excerpt" | head -n 18)"; then
+                accepted=1
+            fi
+        elif command -v kdialog >/dev/null 2>&1; then
+            if kdialog --yesno "Accept CASIO Software License?\n\n$(printf '%s' "$excerpt" | head -n 18)" --title "CASIO Software License"; then
+                accepted=1
+            fi
+        elif command -v xmessage >/dev/null 2>&1; then
+            if xmessage -center -buttons "Accept:0,Decline:1" "$(printf '%s' "$excerpt" | head -n 18)"; then
+                accepted=1
+            fi
+        else
+            fail "no TTY or GUI dialog (zenity/kdialog/xmessage) available to accept CASIO license; re-run in a terminal or with FX991_UNATTENDED=1"
+        fi
+
+        if [ "$accepted" -ne 1 ]; then
+            rm -f -- "$icon"
+            fail "license declined; setup aborted"
+        fi
+    fi
+
+    mkdir -p "$FX991_DATA_DIR"
+    cp -a "$staging"/. "$FX991_DATA_DIR/"
+    rm -rf -- "$staging"
+    trap - EXIT
+fi
+
+exec "$HERE/usr/bin/fx991es" "${forward_args[@]}"

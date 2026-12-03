@@ -422,6 +422,29 @@ impl eframe::App for CalcApp {
     }
 }
 
+pub fn fixed_window_size(manifest: &AssetsManifest) -> [f32; 2] {
+    [manifest.face_width as f32, manifest.face_height as f32]
+}
+
+pub fn build_viewport(
+    manifest: &AssetsManifest,
+    icon: Option<egui::IconData>,
+) -> egui::ViewportBuilder {
+    let size = fixed_window_size(manifest);
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_title("fx-991ES PLUS C Emulator")
+        .with_app_id("fx991es")
+        .with_resizable(false)
+        .with_maximize_button(false)
+        .with_inner_size(size)
+        .with_min_inner_size(size)
+        .with_max_inner_size(size);
+    if let Some(icon) = icon {
+        viewport = viewport.with_icon(Arc::new(icon));
+    }
+    viewport
+}
+
 pub fn run() -> Result<(), String> {
     let args: Vec<String> = env::args().collect();
     if args.iter().any(|a| a == "-h" || a == "--help") {
@@ -450,17 +473,7 @@ pub fn run() -> Result<(), String> {
         })
         .map_err(|e| format!("failed to spawn CPU thread: {e}"))?;
 
-    let mut viewport = egui::ViewportBuilder::default()
-        .with_title("fx-991ES PLUS C Emulator")
-        .with_app_id("fx991es")
-        .with_inner_size([manifest.face_width as f32, manifest.face_height as f32])
-        .with_min_inner_size([
-            (manifest.face_width as f32) * 0.5,
-            (manifest.face_height as f32) * 0.5,
-        ]);
-    if let Some(icon) = load_icon_data(&data_dir) {
-        viewport = viewport.with_icon(Arc::new(icon));
-    }
+    let viewport = build_viewport(&manifest, load_icon_data(&data_dir));
 
     let options = eframe::NativeOptions {
         viewport,

@@ -1,8 +1,8 @@
 use eframe::egui;
-use fx991es_core::assets::{KeyEntry, Rect};
+use fx991es_core::assets::{AssetsManifest, KeyEntry, Rect};
 use fx991es_ui::ui::{
-    compute_fit_rect, hit_test_key, map_egui_key_to_matrix, map_text_char_to_matrix,
-    pointer_key_events, scale_rect,
+    build_viewport, compute_fit_rect, fixed_window_size, hit_test_key, map_egui_key_to_matrix,
+    map_text_char_to_matrix, pointer_key_events, scale_rect,
 };
 
 fn primary(x: f32, y: f32, pressed: bool) -> egui::Event {
@@ -148,4 +148,35 @@ fn fit_rect_preserves_calculator_aspect_ratio() {
         },
     );
     assert!((r.left() - (fit.left() + 58.0)).abs() < 1e-3);
+}
+
+#[test]
+fn fixed_window_size_and_viewport_lock_calculator_dimensions() {
+    let manifest = AssetsManifest {
+        rom_sha256: String::new(),
+        face_bmp: "skin/face_l.bmp".to_string(),
+        face_width: 405,
+        face_height: 816,
+        display_pos: Rect {
+            x: 58,
+            y: 144,
+            w: 288,
+            h: 93,
+        },
+        symbol_pos: Rect {
+            x: 58,
+            y: 132,
+            w: 288,
+            h: 12,
+        },
+        keys: Vec::new(),
+    };
+    assert_eq!(fixed_window_size(&manifest), [405.0, 816.0]);
+    let vp = build_viewport(&manifest, None);
+    let expected = Some(egui::vec2(405.0, 816.0));
+    assert_eq!(vp.resizable, Some(false));
+    assert_eq!(vp.maximize_button, Some(false));
+    assert_eq!(vp.inner_size, expected);
+    assert_eq!(vp.min_inner_size, expected);
+    assert_eq!(vp.max_inner_size, expected);
 }

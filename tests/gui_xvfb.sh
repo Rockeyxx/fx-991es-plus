@@ -18,6 +18,8 @@ env -u WAYLAND_DISPLAY xvfb-run -a -s '-screen 0 800x900x24' bash -c '
     sleep 1
     import -window root "$2/before.png"
     w=$(xdotool search --name "fx-991ES" | head -1)
+    eval "$(xdotool getwindowgeometry --shell "$w")"
+    printf "%sx%s\n" "$WIDTH" "$HEIGHT" > "$2/geom"
     xdotool windowfocus --sync "$w"
     for k in 1 plus 2 Return; do xdotool key --window "$w" $k; sleep 0.4; done
     sleep 1
@@ -36,6 +38,7 @@ input_line() { magick "$1" -crop 120x40+50+135 png:-; }
 taps_changed_input() { ! cmp -s <(input_line "$T/keyboard.png") <(input_line "$T/tapped.png"); }
 
 assert "window stays alive" test -f "$T/alive"
+assert "window opens at fixed 405x816 face size" grep -qx "405x816" "$T/geom"
 assert "result area blank at boot" result_blank
 assert "keyboard 1 + 2 Enter draws a result" result_drawn
 assert "mouse taps on 1 and = after keyboard input register" taps_changed_input

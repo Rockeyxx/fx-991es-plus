@@ -3,6 +3,7 @@ pub mod lcd;
 use crate::nxu8::interrupts::{IRQ_TM0_BIT, IRQ_XI0_BIT};
 use crate::nxu8::{Cpu, StopReason};
 use std::collections::VecDeque;
+use std::fmt;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -19,12 +20,21 @@ pub enum HostEvent {
     Shutdown,
 }
 
-#[derive(Debug)]
 pub struct SharedHostState {
     pub queue: Mutex<HostQueue>,
     pub cv: Condvar,
     pub vram: Mutex<[u8; 0x200]>,
     pub powered_off: Mutex<bool>,
+    pub on_repaint: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+}
+
+impl fmt::Debug for SharedHostState {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SharedHostState")
+            .field("queue", &self.queue)
+            .field("powered_off", &self.powered_off)
+            .finish()
+    }
 }
 
 impl Default for SharedHostState {
@@ -34,6 +44,7 @@ impl Default for SharedHostState {
             cv: Condvar::new(),
             vram: Mutex::new([0u8; 0x200]),
             powered_off: Mutex::new(false),
+            on_repaint: Mutex::new(None),
         }
     }
 }
@@ -45,6 +56,10 @@ pub struct HostQueue {
 }
 
 impl SharedHostState {
+    pub fn set_repaint_callback(&self, cb: Arc<dyn Fn() + Send + Sync>) {
+        *self.on_repaint.lock().unwrap() = Some(cb);
+    }
+
     pub fn push(&self, ev: HostEvent) {
         let mut q = self.queue.lock().unwrap();
         match ev {
@@ -56,8 +71,13 @@ impl SharedHostState {
     }
 
     pub fn snapshot_vram(&self, vram: &[u8]) {
-        let mut dst = self.vram.lock().unwrap();
-        dst.copy_from_slice(&vram[..0x200]);
+        {
+            let mut dst = self.vram.lock().unwrap();
+            dst.copy_from_slice(&vram[..0x200]);
+        }
+        if let Some(cb) = self.on_repaint.lock().unwrap().as_ref().cloned() {
+            cb();
+        }
     }
 }
 

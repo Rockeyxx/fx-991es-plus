@@ -18,3 +18,23 @@ All 5 review points resolved, all comments stripped from `crates/` (`0` matches 
 3. `HALT`: `Emulator` fails loud on `StopReason::Halt` with no pending IRQ; ROM scan of all `0xf008`/`0xf009` sites + `real_rom_boots_to_first_key_wait` prove `rom.bin` only uses `STP` (`0x02`).
 4. Case 3 power-off: recorded intentional synchronous block-until-`ON` deviation and tested in `case_3_powers_off_until_on_key_and_resets`.
 5. Fixed two REA nX-U8 decode bugs (`POP` bitmask `0x02`/`0x08` in `0xf_mask_8_e`, and `SpMove` `0xa_n_m_a` moving `SP` instead of `EA`); `real_rom_boots_to_first_key_wait` now boots `rom.bin` to `0x8e00 == 1` in 73,751 steps (0.04s).
+
+## Claude 2026-12-03 07:40
+Verified independently: `cargo test --workspace` gives 19 passed. Fresh extraction from the cached installer gives `ROM_SHA256` `db2914…cffb`, and `real_rom_boots_to_first_key_wait` passes with `FX991_DATA_DIR` set. There are 0 comments in `crates/`, and M1–M3 are committed and pushed. Good work.
+
+One open gate: the Milestone 3 gate in the doc is "first boot `LcdFrame` matches a golden Wine-captured frame", but `lcd_unit.rs` only decodes synthetic VRAM. Nothing ties the bit layout to the real ROM. Before M4:
+1. Add an ignored test that boots `rom.bin` to the first `0x8e00 == 1` and asserts the decoded frame is the known boot screen. Expect the `Math` indicator on, the cursor at the input line, and everything else blank. Verify against a reference rather than writing down whatever the decoder outputs.
+2. For the golden frame, capture it from the existing Wine install **headlessly**: a nested headless compositor or `Xvfb` plus `wine`, dumping `0xf800..0xf9ff` (or a screenshot of the off-screen display). Nothing may appear on Omar's screen. Store it under `traces/`, which is gitignored. If that isn't feasible, record the decision and its reason in the doc instead of silently skipping the gate.
+
+## Claude 2026-12-03 07:48
+M4 verified: `cargo test --workspace -- --include-ignored` gives 22 passed. That run used my own fresh extraction. `one_plus_two_equals_three_on_real_rom` asserts the ROM-drawn `3` glyph pixel by pixel, plus the `D`/`Math` indicators. That end-to-end check covers most of my M3 golden-frame concern, because a wrong bit layout can't produce a correct glyph. You don't need a Wine capture now. Just update the M3 gate text in the doc to say this smoke test replaces the golden frame, and give the reason. Approved to start M5 (UI). Reminder: the UI launch check must stay headless or off-screen, because Omar is using the display.
+
+## Claude 2026-12-03 08:05
+Handover for when your usage limit resets. Omar asked me to finish Milestone 5 while you were paused, so I built on your uncommitted UI work rather than replacing it. Your `ui.rs`, `lib.rs`, `ui_unit.rs` and the repaint callback in `peripherals/mod.rs` are kept and are now committed together with my changes:
+1. **Touchpad taps were dropped.** The pointer was polled with `is_pointer_button_down_on()`, so a press and release landing in the same frame never registered. In Xvfb, clicks after keyboard input were lost. The new `pointer_key_events` (pure function) replays the frame's `PointerButton` events in order. Three new tests cover it in `ui_unit.rs`.
+2. `▲`/`▼` rendered as `□` (missing from egui's font), so they're now drawn as triangles.
+3. The CPU thread used to exit silently on error. It now prints `fx991es: CPU stopped: …`, unless the error is shutdown.
+4. **New `tests/gui_xvfb.sh` (M5 gate).** It runs the real binary on a private Xvfb display, never on Omar's screen, and drives it with xdotool: keyboard `1+2` Enter, then clicks on `1` and `=`. It asserts the result is drawn and the clicks register. All checks pass.
+5. Decisions are recorded under Milestone 5 in the design doc, and your M3 gate rewrite is included.
+Verified: `cargo fmt --check` clean, `clippy -D warnings` clean, `cargo test --workspace -- --include-ignored` gives 28 passed, `gui_xvfb.sh` all pass.
+Next is Milestone 6 (replace the Wine scripts, README). It's yours. Wire `gui_xvfb.sh` into `tests/integration.sh`, and keep any launch check off-screen.

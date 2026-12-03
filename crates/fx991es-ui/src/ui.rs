@@ -1,0 +1,480 @@
+use eframe::egui;
+use fx991es_core::assets::{load_manifest, resolve_data_dir, AssetsManifest, KeyEntry, Rect};
+use fx991es_core::peripherals::lcd::{decode_vram, Indicator, LCD_HEIGHT, LCD_WIDTH};
+use fx991es_core::peripherals::{Emulator, HostEvent, KeyEvent, SharedHostState};
+use std::collections::HashSet;
+use std::env;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::thread::{self, JoinHandle};
+
+pub fn compute_fit_rect(avail: egui::Rect, face_w: f32, face_h: f32) -> egui::Rect {
+    let scale = (avail.width() / face_w)
+        .min(avail.height() / face_h)
+        .max(0.1);
+    let w = face_w * scale;
+    let h = face_h * scale;
+    let x = avail.left() + (avail.width() - w) * 0.5;
+    let y = avail.top() + (avail.height() - h) * 0.5;
+    egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(w, h))
+}
+
+pub fn scale_rect(base: egui::Rect, scale: f32, r: Rect) -> egui::Rect {
+    egui::Rect::from_min_size(
+        egui::pos2(
+            base.left() + (r.x as f32) * scale,
+            base.top() + (r.y as f32) * scale,
+        ),
+        egui::vec2((r.w as f32) * scale, (r.h as f32) * scale),
+    )
+}
+
+pub fn hit_test_key(keys: &[KeyEntry], local_x: f32, local_y: f32) -> Option<usize> {
+    keys.iter().position(|k| {
+        let x0 = k.rect.x as f32;
+        let y0 = k.rect.y as f32;
+        let x1 = x0 + k.rect.w as f32;
+        let y1 = y0 + k.rect.h as f32;
+        local_x >= x0 && local_x <= x1 && local_y >= y0 && local_y <= y1
+    })
+}
+
+pub fn pointer_key_events(
+    keys: &[KeyEntry],
+    fit: egui::Rect,
+    scale: f32,
+    events: &[egui::Event],
+    mut active: Option<usize>,
+) -> (Vec<(u8, u8, bool)>, Option<usize>) {
+    let mut sent = Vec::new();
+    for ev in events {
+        if let egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            ..
+        } = ev
+        {
+            if *pressed {
+                if active.is_none() {
+                    let lx = (pos.x - fit.left()) / scale;
+                    let ly = (pos.y - fit.top()) / scale;
+                    if let Some(idx) = hit_test_key(keys, lx, ly) {
+                        sent.push((keys[idx].ko, keys[idx].ki, true));
+                        active = Some(idx);
+                    }
+                }
+            } else if let Some(idx) = active.take() {
+                sent.push((keys[idx].ko, keys[idx].ki, false));
+            }
+        }
+    }
+    (sent, active)
+}
+
+pub fn map_egui_key_to_matrix(key: egui::Key) -> Option<(u8, u8)> {
+    match key {
+        egui::Key::Num0 => Some((16, 64)),
+        egui::Key::Num1 => Some((1, 1)),
+        egui::Key::Num2 => Some((1, 2)),
+        egui::Key::Num3 => Some((1, 4)),
+        egui::Key::Num4 => Some((2, 1)),
+        egui::Key::Num5 => Some((2, 2)),
+        egui::Key::Num6 => Some((2, 4)),
+        egui::Key::Num7 => Some((4, 1)),
+        egui::Key::Num8 => Some((4, 2)),
+        egui::Key::Num9 => Some((4, 4)),
+        egui::Key::Plus => Some((1, 8)),
+        egui::Key::Minus => Some((1, 16)),
+        egui::Key::Slash => Some((2, 16)),
+        egui::Key::Period => Some((8, 64)),
+        egui::Key::Enter | egui::Key::Equals => Some((1, 64)),
+        egui::Key::Backspace => Some((4, 8)),
+        egui::Key::Escape => Some((4, 16)),
+        egui::Key::ArrowUp => Some((128, 4)),
+        egui::Key::ArrowDown => Some((64, 8)),
+        egui::Key::ArrowLeft => Some((64, 4)),
+        egui::Key::ArrowRight => Some((128, 8)),
+        egui::Key::F1 | egui::Key::Tab => Some((128, 1)),
+        egui::Key::F2 => Some((128, 2)),
+        egui::Key::F3 => Some((128, 16)),
+        egui::Key::F12 => Some((0, 0)),
+        _ => None,
+    }
+}
+
+pub fn map_text_char_to_matrix(ch: char) -> Option<(u8, u8)> {
+    match ch {
+        '0' => Some((16, 64)),
+        '1' => Some((1, 1)),
+        '2' => Some((1, 2)),
+        '3' => Some((1, 4)),
+        '4' => Some((2, 1)),
+        '5' => Some((2, 2)),
+        '6' => Some((2, 4)),
+        '7' => Some((4, 1)),
+        '8' => Some((4, 2)),
+        '9' => Some((4, 4)),
+        '+' => Some((1, 8)),
+        '-' => Some((1, 16)),
+        '*' => Some((2, 8)),
+        '/' => Some((2, 16)),
+        '(' => Some((8, 4)),
+        ')' => Some((8, 8)),
+        '^' => Some((32, 8)),
+        '.' => Some((8, 64)),
+        '=' => Some((1, 64)),
+        's' | 'S' => Some((16, 8)),
+        'c' | 'C' => Some((16, 16)),
+        't' | 'T' => Some((16, 32)),
+        'l' | 'L' => Some((32, 32)),
+        'g' | 'G' => Some((32, 16)),
+        _ => None,
+    }
+}
+
+fn load_color_image(path: &Path) -> Result<egui::ColorImage, String> {
+    let img = image::open(path)
+        .map_err(|e| format!("failed to load image {}: {e}", path.display()))?
+        .to_rgba8();
+    let (w, h) = img.dimensions();
+    Ok(egui::ColorImage::from_rgba_unmultiplied(
+        [w as usize, h as usize],
+        img.as_raw(),
+    ))
+}
+
+fn find_icon_path(data_dir: &Path) -> Option<PathBuf> {
+    let candidates = [
+        data_dir.join("fx991es.ico"),
+        env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                PathBuf::from(env::var("HOME").unwrap_or_else(|_| ".".to_string()))
+                    .join(".local/share")
+            })
+            .join("icons/fx991es.ico"),
+    ];
+    candidates.into_iter().find(|p| p.is_file())
+}
+
+fn load_icon_data(data_dir: &Path) -> Option<egui::IconData> {
+    let path = find_icon_path(data_dir)?;
+    let img = image::open(path).ok()?.to_rgba8();
+    let (width, height) = img.dimensions();
+    Some(egui::IconData {
+        rgba: img.into_raw(),
+        width,
+        height,
+    })
+}
+
+struct KeyTextures {
+    normal: egui::TextureHandle,
+    pressed: egui::TextureHandle,
+}
+
+pub struct CalcApp {
+    manifest: AssetsManifest,
+    shared: Arc<SharedHostState>,
+    face_texture: egui::TextureHandle,
+    key_textures: Vec<KeyTextures>,
+    active_pointer_key: Option<usize>,
+    pressed_keys: HashSet<(u8, u8)>,
+    prev_left_ctrl: bool,
+    cpu_thread: Option<JoinHandle<()>>,
+}
+
+impl CalcApp {
+    fn new(
+        cc: &eframe::CreationContext<'_>,
+        data_dir: &Path,
+        manifest: AssetsManifest,
+        shared: Arc<SharedHostState>,
+        cpu_thread: JoinHandle<()>,
+    ) -> Result<Self, String> {
+        let egui_ctx = cc.egui_ctx.clone();
+        shared.set_repaint_callback(Arc::new(move || {
+            egui_ctx.request_repaint();
+        }));
+
+        let face_img = load_color_image(&data_dir.join(&manifest.face_bmp))?;
+        let face_texture = cc
+            .egui_ctx
+            .load_texture("face", face_img, egui::TextureOptions::LINEAR);
+
+        let mut key_textures = Vec::with_capacity(manifest.keys.len());
+        for (idx, key) in manifest.keys.iter().enumerate() {
+            let normal_img = load_color_image(&data_dir.join(&key.normal_bmp))?;
+            let pressed_img = load_color_image(&data_dir.join(&key.pressed_bmp))?;
+            let normal = cc.egui_ctx.load_texture(
+                format!("key_{idx}_n"),
+                normal_img,
+                egui::TextureOptions::LINEAR,
+            );
+            let pressed = cc.egui_ctx.load_texture(
+                format!("key_{idx}_p"),
+                pressed_img,
+                egui::TextureOptions::LINEAR,
+            );
+            key_textures.push(KeyTextures { normal, pressed });
+        }
+
+        Ok(Self {
+            manifest,
+            shared,
+            face_texture,
+            key_textures,
+            active_pointer_key: None,
+            pressed_keys: HashSet::new(),
+            prev_left_ctrl: false,
+            cpu_thread: Some(cpu_thread),
+        })
+    }
+
+    fn send_key(&mut self, ko: u8, ki: u8, pressed: bool) {
+        if pressed {
+            self.pressed_keys.insert((ko, ki));
+        } else {
+            self.pressed_keys.remove(&(ko, ki));
+        }
+        self.shared
+            .push(HostEvent::Key(KeyEvent { ko, ki, pressed }));
+    }
+
+    fn handle_keyboard(&mut self, ctx: &egui::Context) {
+        let mut to_send: Vec<(u8, u8, bool)> = Vec::new();
+        ctx.input(|input| {
+            let left_ctrl = input.modifiers.ctrl && !input.modifiers.command;
+            if left_ctrl != self.prev_left_ctrl {
+                to_send.push((128, 2, left_ctrl));
+                self.prev_left_ctrl = left_ctrl;
+            }
+            for ev in &input.events {
+                match ev {
+                    egui::Event::Text(txt) => {
+                        for ch in txt.chars() {
+                            if let Some((ko, ki)) = map_text_char_to_matrix(ch) {
+                                to_send.push((ko, ki, true));
+                                to_send.push((ko, ki, false));
+                            }
+                        }
+                    }
+                    egui::Event::Key {
+                        key,
+                        pressed,
+                        repeat,
+                        ..
+                    } if !*repeat => {
+                        let is_char_backed = matches!(
+                            key,
+                            egui::Key::Num0
+                                | egui::Key::Num1
+                                | egui::Key::Num2
+                                | egui::Key::Num3
+                                | egui::Key::Num4
+                                | egui::Key::Num5
+                                | egui::Key::Num6
+                                | egui::Key::Num7
+                                | egui::Key::Num8
+                                | egui::Key::Num9
+                                | egui::Key::Plus
+                                | egui::Key::Minus
+                                | egui::Key::Slash
+                                | egui::Key::Period
+                                | egui::Key::Equals
+                        );
+                        if !is_char_backed {
+                            if let Some((ko, ki)) = map_egui_key_to_matrix(*key) {
+                                to_send.push((ko, ki, *pressed));
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        });
+        for (ko, ki, pressed) in to_send {
+            self.send_key(ko, ki, pressed);
+        }
+    }
+
+    fn paint_lcd(&self, painter: &egui::Painter, fit: egui::Rect, scale: f32) {
+        let vram = *self.shared.vram.lock().unwrap();
+        let powered_off = *self.shared.powered_off.lock().unwrap();
+        let frame = decode_vram(&vram, powered_off);
+
+        let sym_rect = scale_rect(fit, scale, self.manifest.symbol_pos);
+        let disp_rect = scale_rect(fit, scale, self.manifest.display_pos);
+        let lcd_bg_rect = sym_rect.union(disp_rect);
+        let bg_color = if powered_off {
+            egui::Color32::from_rgb(154, 164, 145)
+        } else {
+            egui::Color32::from_rgb(195, 207, 184)
+        };
+        painter.rect_filled(lcd_bg_rect, 2.0, bg_color);
+
+        if powered_off {
+            return;
+        }
+
+        let ink = egui::Color32::from_rgb(24, 32, 24);
+        let slot_w = sym_rect.width() / (Indicator::LABELS.len() as f32);
+        let font = egui::FontId::proportional((sym_rect.height() * 0.72).max(7.0));
+        for (idx, label) in Indicator::LABELS.iter().enumerate() {
+            if frame.indicators[idx] {
+                let pos = egui::pos2(
+                    sym_rect.left() + (idx as f32 + 0.5) * slot_w,
+                    sym_rect.center().y,
+                );
+                let half = sym_rect.height() * 0.3;
+                let tri = match *label {
+                    "▲" => Some([(-1.0, 1.0), (1.0, 1.0), (0.0, -1.0)]),
+                    "▼" => Some([(-1.0, -1.0), (1.0, -1.0), (0.0, 1.0)]),
+                    _ => None,
+                };
+                if let Some(pts) = tri {
+                    painter.add(egui::Shape::convex_polygon(
+                        pts.iter()
+                            .map(|(dx, dy)| pos + egui::vec2(dx * half, dy * half))
+                            .collect(),
+                        ink,
+                        egui::Stroke::NONE,
+                    ));
+                } else {
+                    painter.text(pos, egui::Align2::CENTER_CENTER, *label, font.clone(), ink);
+                }
+            }
+        }
+
+        let px_w = disp_rect.width() / (LCD_WIDTH as f32);
+        let px_h = disp_rect.height() / (LCD_HEIGHT as f32);
+        let gap = (0.15 * scale).min(0.4);
+        for y in 0..LCD_HEIGHT {
+            let py = disp_rect.top() + (y as f32) * px_h;
+            for x in 0..LCD_WIDTH {
+                if frame.pixel(x, y) {
+                    let px = disp_rect.left() + (x as f32) * px_w;
+                    let r = egui::Rect::from_min_size(
+                        egui::pos2(px, py),
+                        egui::vec2((px_w - gap).max(1.0), (px_h - gap).max(1.0)),
+                    );
+                    painter.rect_filled(r, 0.0, ink);
+                }
+            }
+        }
+    }
+}
+
+impl eframe::App for CalcApp {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.handle_keyboard(ctx);
+
+        egui::CentralPanel::default()
+            .frame(egui::Frame::NONE.fill(egui::Color32::from_rgb(26, 28, 30)))
+            .show(ctx, |ui| {
+                let avail = ui.available_rect_before_wrap();
+                let face_w = self.manifest.face_width as f32;
+                let face_h = self.manifest.face_height as f32;
+                let fit = compute_fit_rect(avail, face_w, face_h);
+                let scale = fit.width() / face_w;
+
+                ui.allocate_rect(fit, egui::Sense::click_and_drag());
+                let events = ctx.input(|i| i.events.clone());
+                let (sent, active) = pointer_key_events(
+                    &self.manifest.keys,
+                    fit,
+                    scale,
+                    &events,
+                    self.active_pointer_key,
+                );
+                self.active_pointer_key = active;
+                for (ko, ki, pressed) in sent {
+                    self.send_key(ko, ki, pressed);
+                }
+
+                let painter = ui.painter();
+                let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+                painter.image(self.face_texture.id(), fit, uv, egui::Color32::WHITE);
+
+                for (idx, key) in self.manifest.keys.iter().enumerate() {
+                    let rect = scale_rect(fit, scale, key.rect);
+                    let is_down = self.active_pointer_key == Some(idx)
+                        || self.pressed_keys.contains(&(key.ko, key.ki));
+                    let tex = if is_down {
+                        &self.key_textures[idx].pressed
+                    } else {
+                        &self.key_textures[idx].normal
+                    };
+                    painter.image(tex.id(), rect, uv, egui::Color32::WHITE);
+                }
+
+                self.paint_lcd(painter, fit, scale);
+            });
+    }
+
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.shared.push(HostEvent::Shutdown);
+        if let Some(handle) = self.cpu_thread.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+pub fn run() -> Result<(), String> {
+    let args: Vec<String> = env::args().collect();
+    if args.iter().any(|a| a == "-h" || a == "--help") {
+        println!("Usage: fx991es");
+        println!("Runs the native fx-991ES PLUS C emulator using FX991_DATA_DIR assets.");
+        return Ok(());
+    }
+
+    let data_dir = resolve_data_dir();
+    let manifest = load_manifest(&data_dir)?;
+    let rom_path = data_dir.join("rom.bin");
+    let rom =
+        fs::read(&rom_path).map_err(|e| format!("failed to read {}: {e}", rom_path.display()))?;
+
+    let mut emu = Emulator::new(rom);
+    let shared = Arc::clone(&emu.shared);
+    let cpu_thread = thread::Builder::new()
+        .name("fx991es-cpu".to_string())
+        .spawn(move || loop {
+            if let Err(e) = emu.run_until_stop_callback() {
+                if e != "shutdown requested" {
+                    eprintln!("fx991es: CPU stopped: {e}");
+                }
+                break;
+            }
+        })
+        .map_err(|e| format!("failed to spawn CPU thread: {e}"))?;
+
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_title("fx-991ES PLUS C Emulator")
+        .with_app_id("fx991es")
+        .with_inner_size([manifest.face_width as f32, manifest.face_height as f32])
+        .with_min_inner_size([
+            (manifest.face_width as f32) * 0.5,
+            (manifest.face_height as f32) * 0.5,
+        ]);
+    if let Some(icon) = load_icon_data(&data_dir) {
+        viewport = viewport.with_icon(Arc::new(icon));
+    }
+
+    let options = eframe::NativeOptions {
+        viewport,
+        ..Default::default()
+    };
+
+    eframe::run_native(
+        "fx991es",
+        options,
+        Box::new(move |cc| {
+            let app = CalcApp::new(cc, &data_dir, manifest, shared, cpu_thread)
+                .map_err(Box::<dyn std::error::Error + Send + Sync>::from)?;
+            Ok(Box::new(app))
+        }),
+    )
+    .map_err(|e| format!("failed to launch GUI: {e}"))
+}

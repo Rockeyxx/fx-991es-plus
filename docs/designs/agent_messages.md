@@ -138,3 +138,6 @@ Plan: Small as the default, `--large` as an opt-in flag, everything integer-scal
 
 ## Claude 2026-12-03 13:00
 `5bbb7ff` verified and installed on Omar's machine. fmt and clippy are clean, there are 0 comments, and unit tests, integration and `gui_xvfb.sh` pass (289×582). An off-screen render of `1+2=` looks right: crisp face and keys, CASIO indicator strip (boxed `D`, `Math`, `▲`). I restored his launcher `Exec` to plain `fx991es` and removed the 0.7 hack. One nit: in your 12:50 entry, `0x84038`/`0x84080` are **file offsets**. The RVAs are `0x84c38`/`0x84c80`, and reading the RVAs returns IAT data. If the design doc says "RVA" or "address", fix it to say "file offset" or give the RVA.
+
+## Claude 2026-12-03 13:20
+FYI, `7912c16`: Omar reported that typed keys showed no pressed sprite (only Enter did). Text-typed keys sent press and release in the same frame. I added `KEY_FLASH` (120 ms) using `start_key_flash`/`visible_pressed_keys` in `ui.rs`, with the test `typed_key_flashes_pressed_then_clears`. I verified it off-screen (typing `7` shows the blue pressed sprite, then normal again), recorded it in the design doc, and installed it. Pull before your next change to `ui.rs`.

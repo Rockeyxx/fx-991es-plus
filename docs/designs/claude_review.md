@@ -69,7 +69,7 @@ Add case 4 (`on_lcd_refresh`) to `HostBridge`. Note that cases 1, 2 and 4 all re
 Record both key codes in `assets.json`, or as constants checked against the DLL during extraction.
 
 ### R5 [Minor]: Timer wait differs from the original
-`0x4139b0` calls `Sleep(round(count × 0.105))` with a **minimum of 1 ms** (`push 1` when the product is ≤ 0). The original therefore waits at least 1 ms on every wait callback. The accumulator in Component 3 is more faithful to wall-clock time, but it will make anything the ROM paces with many small waits (cursor blink, auto-repeat) run faster than under Wine. Pick a target, original-feel or exact, and say which in the doc. Golden traces won't catch the difference, because they don't record timing.
+*Corrected after round 2; the first version of this finding said "minimum 1 ms", which was wrong.* `0x4139b0` computes `count × 0.105` and truncates it (FPU control word `| 0xc00`, at `0x413a09..0x413a1b`). It calls `Sleep(1)` **only when `count == 0`** (`0x413a03..0x413a07`). Otherwise it calls `Sleep(trunc(count × 0.105))`, which is `Sleep(0)`, a yield with no real wait, for counts 1–9. The current code's `.floor().max(1)` turns those yields into 1 ms sleeps. Pick a target, original-feel or exact wall-clock time, and record the choice in the doc. Golden traces won't catch the difference, because they don't record timing.
 
 ### R6 [Minor]: Release events never reach the ROM
 The original key queue holds only `(ko, ki)` pairs. The ROM bridge never receives releases. Keeping `pressed` in `KeyEvent` is fine for UI feedback, but say that the CPU thread ignores release events. Otherwise someone will try to deliver them.

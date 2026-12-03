@@ -2,13 +2,14 @@
 
 A native Linux emulator for CASIO's **fx-991ES PLUS C Ver. 4.00** hardware (LAPIS nX-U8/100 CPU, segmented memory bus, 96x31 dot-matrix LCD with 18 status indicators, and original skin/keypad sprites) written in Rust — no Wine required.
 
-Adapted and forked from [kishyassin/casio-fx-991es-emulator](https://github.com/kishyassin/casio-fx-991es-emulator). This repository holds **no** proprietary CASIO files; `install.sh` fetches the upstream Ver. 4.00 installer at a pinned commit, verifies its SHA-256, and extracts the ROM, skin bitmaps, key table, icon, and licence text locally on your machine.
+The CASIO installer is downloaded from [kishyassin/casio-fx-991es-emulator](https://github.com/kishyassin/casio-fx-991es-emulator) (pinned commit); thanks to its maintainer for hosting it. This repository holds **no** proprietary CASIO files; `install.sh` fetches the upstream Ver. 4.00 installer, verifies its SHA-256, and extracts the ROM, skin bitmaps, key table, icon, and licence text locally on your machine.
 
 ## Requirements
 
 - Rust toolchain (`cargo` / `rustc`)
 - `curl` and `coreutils`
 - Linux desktop session (Wayland or X11)
+- Optional: `python3` (formats the licence text shown during an interactive `./install.sh`)
 - Optional (for off-screen GUI integration test `tests/gui_xvfb.sh`): `xvfb-run`, `xdotool`, `imagemagick`
 
 ## Install
@@ -72,7 +73,7 @@ Or open **"fx-991ES PLUS C Emulator"** from your application launcher (searchabl
 
 ## How It Works
 
-Clean-room analysis via [REA](https://github.com/morluto/rea) recovered the installer archive layout, the CASIO hardware/host memory bridge (`0x8e00..0x8e02`), the 96x31 + 18-indicator LCD VRAM mapping (`0xf800..0xf9ff`), and the LAPIS nX-U8/100 LARGE-model execution semantics:
+Reverse-engineered from the installed Ver. 4.00 binaries using [REA](https://github.com/morluto/rea) (static analysis of the PE files and disassembly), which recovered the installer archive layout, the CASIO hardware/host memory bridge (`0x8e00..0x8e02`), the 96x31 + 18-indicator LCD VRAM mapping (`0xf800..0xf9ff`), and the LAPIS nX-U8/100 LARGE-model execution semantics:
 
 1. **Native Asset Extractor (`crates/fx991es-extract`):** Downloads/verifies the `.exe`, carves the inner MSI (`offset 65932`, `length 14090752`), unpacks the embedded MSZIP CAB streams in Rust (`msi` + `cab`), executes the six x86 `WriteCodeMemory` ROM-reconstruction routines via a bounded `iced-x86` interpreter (`ROM_SHA256`), and exports skin sprites, 50-key geometry (`assets.json`), `License.rtf`, and `fx991es.ico`.
 2. **nX-U8 Core & Peripherals (`crates/fx991es-core`):** Emulates the nX-U8/100 LARGE memory model (`PC`/`CSR`, `LR`/`LCSR`, `ELR`/`ECSR`, `DSR`, `STPACP`/`SBYCON`), interrupt table (`XI0INT`, `TM0INT`), the `0x8e00` host bridge, and the LCD VRAM decoder.
@@ -81,7 +82,7 @@ Clean-room analysis via [REA](https://github.com/morluto/rea) recovered the inst
 ## Tests
 
 ```bash
-bash tests/unit.sh         # fast unit tests (no network or cached installer)
+bash tests/unit.sh         # fast unit tests (requires cargo; no network or cached installer)
 bash tests/integration.sh  # end-to-end install, real-ROM 1+2=3 smoke test, off-screen Xvfb GUI test, uninstall
 ```
 
